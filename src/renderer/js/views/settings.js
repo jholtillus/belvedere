@@ -247,10 +247,10 @@ async function streamingSection(body, repaint) {
   const setMode = async on => { try { await api.tunnel.setMode(on ? 'wireguard' : 'app'); } catch (e) { toast(errMsg(e), { error: true }); } repaint(); };
   const routedPanel = panel('VPN for marked services only', `Recommended. Belvedere sends only the marked services through Surfshark, and every other service (Netflix included) uses your normal connection. Set this up once:`,
     h('ol.steps',
-      h('li', 'Sign in to your Surfshark account in a web browser and open VPN → Manual setup → Desktop or mobile → WireGuard.'),
-      h('li', `Choose “I don’t have a key pair”, generate one, then pick a location in ${regionName} and download its .conf file.`),
+      h('li', 'In a web browser (not the Surfshark app), sign in at surfshark.com and open VPN → Manual setup → Desktop or mobile → WireGuard.'),
+      h('li', `Choose “I don’t have a key pair”, name it and choose Generate a new key pair. Then choose a location in ${regionName} and download its file.`),
       h('li', 'Import the file below, turn this on and choose Test.'),
-      h('li', 'In the Surfshark app on this PC, remove Belvedere from Bypasser’s Route via VPN list. The app can stay connected for other things.')),
+      h('li', 'While you use Belvedere, keep the Surfshark app disconnected, or in the app open Settings → VPN settings → Bypasser, turn on Bypass VPN and add Belvedere under Select apps.')),
     h('div.list', { style: { marginTop: 'var(--s-5)' } },
       listRow('Send only marked services through the VPN', wg ? `On: marked services use the WireGuard file; the rest connect directly.` : 'Off: Belvedere uses whatever connection the PC gives it.', toggle(wg, setMode, 'Send only marked services through the VPN')),
       t.configured ? listRow('WireGuard file', t.endpoint, wg ? btn('Test', { cls: 'sm', icon: icon('globe'), onClick: test }) : null, btn('Replace…', { cls: 'sm ghost', onClick: importFile }),

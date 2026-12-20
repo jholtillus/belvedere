@@ -17,7 +17,12 @@ contextBridge.exposeInMainWorld('belvedere', {
   },
   services: {
     list: () => call('services:list'), configure: (id, p) => call('services:configure', id, p),
-    signIn: id => call('services:signIn', id), signOut: id => call('services:signOut', id), launch: (id, o) => call('services:launch', id, o)
+    signIn: id => call('services:signIn', id), signOut: id => call('services:signOut', id), launch: (id, o) => call('services:launch', id, o),
+    setAdReduction: (id, on) => call('services:setAdReduction', id, on)
+  },
+  tunnel: {
+    status: () => call('tunnel:status'), import: name => call('tunnel:import', name), remove: () => call('tunnel:remove'),
+    setName: n => call('tunnel:setName', n), setServices: ids => call('tunnel:setServices', ids), test: () => call('tunnel:test')
   },
   catalog: {
     discover: f => call('catalog:discover', f), trending: t => call('catalog:trending', t), search: q => call('catalog:search', q),
@@ -35,7 +40,7 @@ contextBridge.exposeInMainWorld('belvedere', {
   setup: { status: () => call('setup:status'), complete: () => call('setup:complete') },
   power: { keepAwake: on => call('power:keepAwake', on) },
   backup: { export: () => call('backup:export'), import: () => call('backup:import') },
-  settings: { get: () => call('settings:get'), set: (k, v) => call('settings:set', k, v) },
+  settings: { get: () => call('settings:get'), set: (k, v) => call('settings:set', k, v), setDevice: d => call('settings:setDevice', d) },
   updates: {
     status: () => call('updates:status'), check: () => call('updates:check'), download: () => call('updates:download'),
     install: () => call('updates:install'), installFromFile: () => call('updates:installFromFile'), onStatus: on('updates:status')

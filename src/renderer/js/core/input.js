@@ -60,13 +60,16 @@ window.addEventListener('mousemove', () => document.body.classList.remove('using
 
 
 // ---- Gamepad (Xbox / generic "standard" mapping) ----
-const PAD = { 12: 'up', 13: 'down', 14: 'left', 15: 'right', 0: 'select', 1: 'back', 9: 'menu', 16: 'home', 2: 'playPause' };
+// Windows does not pass the Xbox (Guide) button to apps, so View works as Home.
+const PAD = { 12: 'up', 13: 'down', 14: 'left', 15: 'right', 0: 'select', 1: 'back', 9: 'menu', 8: 'home', 16: 'home', 2: 'playPause' };
 const held = new Map();
 let polling = false;
 
 function poll(t) {
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   if (!pads.length) { polling = false; return; }
+  // While a streaming window has focus, the controller belongs to that window.
+  if (!document.hasFocus()) { held.clear(); requestAnimationFrame(poll); return; }
   for (const pad of pads) {
     const active = new Set();
     pad.buttons.forEach((b, i) => { if (b.pressed && PAD[i]) active.add(PAD[i]); });

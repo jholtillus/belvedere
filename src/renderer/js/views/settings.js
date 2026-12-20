@@ -1,16 +1,17 @@
 import { h, btn } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api, isMock } from '../core/bridge.js';
-import { state, refreshLibrary, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
+import { state, refreshLibrary, refreshServices, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
 import { toggle, choice, chip } from '../components/controls.js';
 import { toast, confirm, pinPrompt, openOverlay } from '../core/ui.js';
 import { avatar } from './profiles.js';
 import * as input from '../core/input.js';
 import * as router from '../core/router.js';
+import { deviceChoice, xboxLayout, PAIR_REMOTE, PAIR_XBOX } from '../components/controller.js';
 
 const SECTIONS = [
   ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
-  ['catalog', 'Catalog', 'compass'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
+  ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'tv'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
   ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
 ];
 const OPEN_SECTIONS = new Set(['remote', 'updates', 'about']);
@@ -150,31 +151,103 @@ async function catalogSection(body) {
         btn('Save region', { onClick: async () => { try { await api.catalog.setConfig({ region: region.value.trim().toUpperCase() }); toast('Region saved'); } catch (e) { toast(errMsg(e), { error: true }); } } }))));
 }
 
+// ---------- Streaming ----------
+const TUNNEL_ERRORS = {
+  NOT_WIREGUARD: 'That file is not a WireGuard configuration. Download a WireGuard .conf file from your VPN’s manual setup page.',
+  TUNNEL_MISSING: 'The tunnel component is missing from this installation. Reinstall Belvedere.',
+  TUNNEL_NOT_CONFIGURED: 'Import a WireGuard file first.',
+  TUNNEL_START_FAILED: 'The connection did not start. Check the WireGuard file, or download a new one.'
+};
+export const tunnelError = e => TUNNEL_ERRORS[e.code] || (e.code === 'ADMIN_LOCKED' ? errMsg(e) : 'The connection could not be reached. Try another server file, or check the internet connection.');
+
+async function streamingSection(body, repaint) {
+  await refreshServices();
+  const t = await api.tunnel.status();
+  const countryName = code => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code); } catch { return code; } };
+
+  const adChips = h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, s.adReduction, async on => {
+    try { state.services = await api.services.setAdReduction(s.id, on); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
+  }, { color: s.color })));
+
+  const result = h('p.setup-result', { style: { marginTop: 'var(--s-4)' } }, t.running ? 'Connected.' : '');
+  const test = async () => {
+    result.className = 'setup-result'; result.textContent = 'Connecting…';
+    try {
+      const r = await api.tunnel.test();
+      result.textContent = r.country ? `Connected. Services using it appear to be in ${countryName(r.country)}.` : 'Connected.';
+      result.className = 'setup-result ok';
+    } catch (e) { result.textContent = tunnelError(e); result.className = 'setup-result error'; }
+  };
+  const importFile = async () => {
+    try { const next = await api.tunnel.import(nameInput.value); if (next) { toast('Connection saved'); repaint(); } }
+    catch (e) { toast(tunnelError(e), { error: true }); }
+  };
+  const nameInput = h('input.input', { value: t.name || 'Italy', maxlength: 30, 'data-nav': '', style: { width: '14rem' }, 'aria-label': 'Connection name' });
+  nameInput.addEventListener('change', () => api.tunnel.setName(nameInput.value).catch(() => {}));
+
+  const regionPanel = t.configured
+    ? panel('Region connection', `Routes the services you choose through your VPN server (${t.endpoint}), so they open as if you were there. The rest of this PC is not affected.`,
+        h('div.list',
+          listRow('Name', 'Shown on the Services page.', nameInput),
+          listRow('Connection', t.endpoint, btn('Test', { cls: 'sm', icon: icon('globe'), onClick: test }), btn('Replace file…', { cls: 'sm ghost', onClick: importFile }),
+            btn('Remove', { cls: 'sm ghost', icon: icon('trash'), onClick: async () => {
+              if (await confirm({ title: 'Remove the region connection?', message: 'Services that use it will open directly again.', okLabel: 'Remove', danger: true })) { await api.tunnel.remove().catch(e => toast(errMsg(e), { error: true })); repaint(); }
+            } }))),
+        result,
+        h('div.section-label', { style: { marginTop: 'var(--s-6)', marginBottom: 'var(--s-3)' } }, `Services that use ${t.name || 'this connection'}`),
+        h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, t.services.includes(s.id), async on => {
+          const ids = on ? [...t.services, s.id] : t.services.filter(x => x !== s.id);
+          try { Object.assign(t, await api.tunnel.setServices(ids)); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
+        }, { color: s.color }))))
+    : panel('Region connection', 'Open chosen services through a VPN server in another country, for example Italy for Italian audio tracks, without changing the rest of this PC’s network. Works with any WireGuard VPN, including Surfshark.',
+        h('ol.steps',
+          h('li', 'In your Surfshark account online, open VPN → Manual setup → Desktop or mobile → WireGuard.'),
+          h('li', 'Generate a key pair if asked, choose a server location such as Italy, and download the configuration file.'),
+          h('li', 'Name the connection below, then choose Import WireGuard file and select the downloaded .conf file.')),
+        h('div.btn-row', { 'data-nav-group': '', style: { marginTop: 'var(--s-5)', alignItems: 'center' } }, nameInput,
+          btn('Import WireGuard file…', { cls: 'accent', icon: icon('folder'), onClick: importFile })),
+        t.available ? null : h('p.setup-result.error', { style: { marginTop: 'var(--s-4)' } }, TUNNEL_ERRORS.TUNNEL_MISSING));
+
+  body.append(
+    panel('Ad reduction', 'Blocks most ad and tracking requests inside the chosen services, using the filter lists popular ad blockers use. Ads built into the video stream itself, common on Tubi, Pluto TV and ad-supported plans, cannot be removed this way. If a service stops working, switch it off here.', adChips),
+    regionPanel);
+}
+
 // ---------- Remote ----------
 const ACTIONS = [['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right'], ['select', 'Select / OK'], ['back', 'Back'], ['home', 'Home'], ['playPause', 'Play / Pause'], ['menu', 'Menu / Filters']];
 
 async function remoteSection(body, repaint) {
   const settings = await api.settings.get();
+  const device = settings.remote.device || 'remote';
   const map = structuredClone(input.getKeymap());
-  const last = h('span', 'Press any button on your remote.');
-  const stopRaw = input.onRaw(e => { last.replaceChildren(h('kbd', e.key === ' ' ? 'Space' : e.key), h('span', e.action ? `→ ${ACTIONS.find(a => a[0] === e.action)[1]}` : '→ not mapped')); });
+  const last = h('span', device === 'xbox' ? 'Press any button on the controller.' : 'Press any button on your remote.');
+  const stopRaw = input.onRaw(e => {
+    const label = e.code === 'gamepad' ? e.key.replace(/^Gamepad /, '') : (e.key === ' ' ? 'Space' : e.key);
+    last.replaceChildren(h('kbd', label), h('span', e.action ? `→ ${ACTIONS.find(a => a[0] === e.action)[1]}` : '→ not mapped'));
+  });
   const saveMap = async next => {
     try { await api.settings.set('remote', { ...settings.remote, keymap: next }); input.setKeymap(next); repaint(); }
     catch (e) { toast(errMsg(e), { error: true }); }
   };
-  body.append(
-    panel('Test your remote', 'Pair the remote in Windows Bluetooth settings first. Most remotes appear as a keyboard or gamepad and work without drivers.',
-      h('div.input-test', icon('remote'), last)),
-    panel('Button mapping', 'Add a button when your remote sends a key Belvedere doesn’t recognise.',
-      h('div.list', ACTIONS.map(([action, label]) => listRow(label, null,
-        h('div.key-list', map[action].map(k => h('kbd', k === ' ' ? 'Space' : k))),
-        btn('Add button', { cls: 'sm', onClick: async () => {
-          toast(`Press the button for “${label}”`);
-          const key = await input.learnNext();
-          if (!map[action].includes(key)) await saveMap({ ...map, [action]: [...map[action], key] });
-        } })))),
-      h('div.btn-row', { style: { marginTop: 'var(--s-5)' } }, btn('Reset to defaults', { cls: 'ghost', icon: icon('refresh'), onClick: () => saveMap(null) }))),
-    panel('Gamepads', 'Xbox-style controllers work automatically: D-pad or left stick to move, A to select, B to go back, Menu for filters, X for play/pause.'));
+  const pick = async id => { if (id === device) return; await api.settings.setDevice(id).catch(() => {}); repaint(); };
+  body.append(panel('Controller', 'Choose what you use to control Belvedere. A keyboard and mouse always work too.', deviceChoice(device, pick)));
+  if (device === 'xbox') {
+    body.append(
+      panel('Connect your controller', PAIR_XBOX, h('div.input-test', icon('gamepad'), last)),
+      panel('Buttons', 'Streaming services are websites, so the controller drives a pointer there as well as the arrow keys.', xboxLayout()));
+  } else {
+    body.append(
+      panel('Test your remote', PAIR_REMOTE, h('div.input-test', icon('remote'), last)),
+      panel('Button mapping', 'Add a button when your remote sends a key Belvedere doesn’t recognise.',
+        h('div.list', ACTIONS.map(([action, label]) => listRow(label, null,
+          h('div.key-list', map[action].map(k => h('kbd', k === ' ' ? 'Space' : k))),
+          btn('Add button', { cls: 'sm', onClick: async () => {
+            toast(`Press the button for “${label}”`);
+            const key = await input.learnNext();
+            if (!map[action].includes(key)) await saveMap({ ...map, [action]: [...map[action], key] });
+          } })))),
+        h('div.btn-row', { style: { marginTop: 'var(--s-5)' } }, btn('Reset to defaults', { cls: 'ghost', icon: icon('refresh'), onClick: () => saveMap(null) }))));
+  }
   return stopRaw;
 }
 
@@ -242,7 +315,7 @@ async function backupSection(body) {
       } }))));
 }
 
-const RENDER = { backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
+const RENDER = { streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
 
 export async function render(el, params) {
   let section = params.section || 'profiles';

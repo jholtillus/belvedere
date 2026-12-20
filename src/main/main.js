@@ -2,7 +2,7 @@
 const path = require('path');
 const fs = require('fs/promises');
 const { execFile } = require('child_process');
-const { app, BrowserWindow, ipcMain, dialog, protocol, shell, powerSaveBlocker, components } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, shell, powerSaveBlocker, components, session } = require('electron');
 const log = require('./logger');
 const store = require('./store');
 const services = require('./services');
@@ -10,6 +10,7 @@ const library = require('./library');
 const catalog = require('./catalog');
 const updater = require('./updater');
 const parental = require('./parental');
+const tunnel = require('./tunnel');
 
 const isDev = process.argv.includes('--dev');
 let win = null;
@@ -75,7 +76,7 @@ function handle(channel, fn) {
   ipcMain.handle(channel, async (_e, ...args) => {
     try { return { ok: true, data: await fn(...args) }; }
     catch (err) {
-      if (!['ADMIN_LOCKED', 'BAD_PIN', 'PIN_COOLDOWN', 'TMDB_KEY_MISSING'].includes(err.code || err.message)) log.warn(`${channel}: ${err.message}`);
+      if (!['ADMIN_LOCKED', 'BAD_PIN', 'PIN_COOLDOWN', 'TMDB_KEY_MISSING', 'NOT_WIREGUARD'].includes(err.code || err.message)) log.warn(`${channel}: ${err.message}`);
       return { ok: false, error: err.code || err.message };
     }
   });
@@ -151,6 +152,34 @@ function registerIpc() {
     if (p && p.blockedServices.includes(id)) throw new Error('BLOCKED_BY_PROFILE');
     return services.launch(id, opts, win);
   });
+  handle('services:setAdReduction', (id, on) => { requireAdmin(); return services.setAdReduction(id, on); });
+
+  // Region connection (WireGuard config routed per service)
+  handle('tunnel:status', () => tunnel.status());
+  handle('tunnel:import', async name => {
+    requireAdmin();
+    const res = await dialog.showOpenDialog(win, { title: 'Choose a WireGuard configuration', filters: [{ name: 'WireGuard configuration', extensions: ['conf'] }], properties: ['openFile'] });
+    if (res.canceled) return null;
+    return tunnel.importConfig(res.filePaths[0], name);
+  });
+  handle('tunnel:remove', () => { requireAdmin(); return tunnel.removeConfig(); });
+  handle('tunnel:setName', name => { requireAdmin(); return tunnel.setName(name); });
+  handle('tunnel:setServices', ids => {
+    requireAdmin();
+    if (!Array.isArray(ids) || ids.some(id => !services.SERVICES.some(s => s.id === id))) throw new Error('UNKNOWN_SERVICE');
+    return tunnel.setServices(ids);
+  });
+  // Reports the country the tunnel exits in, using Cloudflare's public trace page.
+  handle('tunnel:test', async () => {
+    const port = await tunnel.ensure();
+    const ses = session.fromPartition('belvedere-tunnel-test');
+    await ses.setProxy({ proxyRules: `socks5://127.0.0.1:${port}` });
+    await ses.closeAllConnections();
+    const res = await ses.fetch('https://www.cloudflare.com/cdn-cgi/trace', { cache: 'no-store' });
+    const text = await res.text();
+    const field = k => (text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1] || null;
+    return { country: field('loc'), ip: field('ip') };
+  });
 
   // Catalog
   handle('catalog:discover', f => catalog.discover(f));
@@ -200,6 +229,12 @@ function registerIpc() {
 
   // Settings
   handle('settings:get', () => ({ remote: store.get('remote'), display: store.get('display'), updates: store.get('updates') }));
+  // Choosing the controller is not a protected setting (it changes guidance and controller support only).
+  handle('settings:setDevice', device => {
+    if (!['remote', 'xbox'].includes(device)) throw new Error('BAD_DEVICE');
+    store.update('remote', r => ({ ...r, device }));
+    return device;
+  });
   handle('settings:set', (key, value) => { requireAdmin(); if (!['remote', 'display', 'updates'].includes(key)) throw new Error('BAD_KEY'); return store.set(key, value); });
 
   // Updates
@@ -266,12 +301,15 @@ app.whenReady().then(async () => {
   library.registerProtocol();
   library.useCatalog(catalog);
   services.setKeyHandler(remoteAction);
+  services.registerPadBridge();
   registerIpc();
   updater.init((ch, payload) => win && win.webContents.send(ch, payload));
   createWindow();
+  // Load ad-reduction filters in the background so services open without waiting.
+  if (Object.values(store.get('streaming').adReduction).some(Boolean)) require('./adblock').warmUp();
 });
 
 // Media keys reach the focused window as ordinary key events, so no system-wide capture is needed
 // (a global shortcut would steal Play/Pause from other apps such as Spotify).
-app.on('before-quit', () => { store.flush(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); });
+app.on('before-quit', () => { store.flush(); tunnel.stop(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); });
 app.on('window-all-closed', () => app.quit());

@@ -5,7 +5,9 @@ const SERVICES = [
   ['peacock', 'Peacock', '#C9A100'], ['paramount', 'Paramount+', '#0064FF'], ['tubi', 'Tubi', '#7B2FF7', true],
   ['pluto', 'Pluto TV', '#0E9F8E', true], ['youtube', 'YouTube', '#FF0033']
 ].map(([id, name, color, free], i) => free ? { id, name, color, free, enabled: true, signedIn: true, detection: 'free' }
-  : { id, name, color, enabled: i < 4, signedIn: i < 3, detection: i % 2 ? 'manual' : 'automatic' });
+  : { id, name, color, enabled: i < 4, signedIn: i < 3, detection: i % 2 ? 'manual' : 'automatic' })
+ .map(s => ({ ...s, adReduction: ['tubi', 'pluto', 'youtube'].includes(s.id), routed: false }));
+const tunnel = { configured: false, name: 'Italy', endpoint: null, services: [], running: false, available: true };
 
 const TITLES = [
   ['The Long Meridian', 'movie', 2024, 'PG-13', 8.1, 'netflix'], ['Harbor Lights', 'tv', 2023, 'TV-14', 7.8, 'max'],
@@ -42,7 +44,7 @@ let profiles = [
 ];
 let active = null;
 let progress = { l2: { position: 2400, duration: 6960, updatedAt: 1 } };
-let settings = { remote: { keymap: null }, display: { startFullscreen: true, reduceMotion: false }, updates: { channel: 'latest' } };
+let settings = { remote: { keymap: null, device: null }, display: { startFullscreen: true, reduceMotion: false }, updates: { channel: 'latest' } };
 let setupDone = new URLSearchParams(location.search).has('setup') ? false : true;
 let watchlist = [];
 let parental = { hasAdminPin: false, unlocked: true };
@@ -68,7 +70,16 @@ export function createMock() {
       list: () => wait(SERVICES), configure: (id, p) => { Object.assign(svc(id), p); return wait(SERVICES); },
       signIn: id => { Object.assign(svc(id), { signedIn: true, enabled: true }); return wait(SERVICES, 400); },
       signOut: id => { svc(id).signedIn = false; return wait(SERVICES); },
-      launch: id => { console.info('[mock] launch', id); return wait(true); }
+      launch: id => { console.info('[mock] launch', id); return wait(true); },
+      setAdReduction: (id, on) => { svc(id).adReduction = on; return wait(SERVICES); }
+    },
+    tunnel: {
+      status: () => wait({ ...tunnel }),
+      import: name => { Object.assign(tunnel, { configured: true, name: name || 'Italy', endpoint: 'it-mil.prod.surfshark.com' }); return wait({ ...tunnel }, 300); },
+      remove: () => { Object.assign(tunnel, { configured: false, endpoint: null, services: [] }); SERVICES.forEach(s => { s.routed = false; }); return wait({ ...tunnel }); },
+      setName: n => { tunnel.name = n || 'VPN'; return wait({ ...tunnel }); },
+      setServices: ids => { tunnel.services = ids; SERVICES.forEach(s => { s.routed = ids.includes(s.id); }); return wait({ ...tunnel }); },
+      test: () => wait({ country: 'IT', ip: '192.0.2.10' }, 600)
     },
     catalog: {
       config: () => wait({ hasKey: false, tmdbApiKey: '', region: 'US', language: 'en-US' }), setConfig: () => wait(true),
@@ -99,7 +110,7 @@ export function createMock() {
     setup: { status: () => wait({ complete: setupDone }), complete: () => { setupDone = true; return wait(true); } },
     power: { keepAwake: () => wait(true) },
     backup: { export: () => wait('belvedere-backup.json'), import: () => wait(true) },
-    settings: { get: () => wait(settings), set: (k, v) => { settings[k] = v; return wait(v); } },
+    settings: { get: () => wait(settings), set: (k, v) => { settings[k] = v; return wait(v); }, setDevice: d => { settings.remote = { ...settings.remote, device: d }; return wait(d); } },
     updates: {
       status: () => wait({ state: 'idle', version: '0.1.0', lastChecked: null }),
       check: () => wait({ state: 'available', version: '0.1.0', available: { version: '0.2.0', notes: 'Faster library scans.\nNew filter for audio language.\nFixes for remote repeat rate.' } }, 700),

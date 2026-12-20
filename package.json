@@ -11,10 +11,12 @@
     "start": "electron .",
     "dev": "electron . --dev",
     "preview": "node scripts/preview-server.js",
-    "dist": "electron-builder --win nsis",
-    "publish": "electron-builder --win nsis --publish always"
+    "dist": "node scripts/fetch-wireproxy.js --required && electron-builder --win nsis",
+    "publish": "node scripts/fetch-wireproxy.js --required && electron-builder --win nsis --publish always",
+    "postinstall": "node scripts/fetch-wireproxy.js"
   },
   "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
@@ -60,7 +62,22 @@
         "repo": "belvedere"
       }
     ],
-    "afterPack": "build/evs-sign.js"
+    "afterPack": "build/evs-sign.js",
+    "extraResources": [
+      {
+        "from": "vendor/wireproxy",
+        "to": "wireproxy",
+        "filter": [
+          "wireproxy",
+          "wireproxy.exe",
+          "LICENSE*"
+        ]
+      },
+      {
+        "from": "build/licenses",
+        "to": "licenses"
+      }
+    ]
   },
   "overrides": {
     "semver": "^7.8.6"

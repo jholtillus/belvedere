@@ -147,3 +147,32 @@ kbd { display: inline-flex; align-items: center; height: 2rem; padding: 0 var(--
 .setup-result.ok { color: var(--ok); }
 .setup-result.error { color: var(--danger); }
 .list-row > .avatar { width: 2.75rem; height: 2.75rem; }
+
+/* Controller choice (setup guide and Settings → Remote) */
+.device-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+.device-card { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-5); border-radius: var(--r-lg); background: var(--surface-2); border: 1px solid var(--hairline); color: var(--text-1); text-align: left; cursor: pointer; transition: border-color 0.15s var(--ease), background 0.15s var(--ease); }
+.device-card > svg { width: 2rem; height: 2rem; flex: none; color: var(--text-2); }
+.device-card.is-on { background: var(--accent-soft); border-color: rgba(126, 176, 255, 0.45); }
+.device-card.is-on > svg { color: var(--accent); }
+.device-text { flex: 1; min-width: 0; }
+.device-text strong { display: block; font-weight: 600; }
+.device-text span { display: block; margin-top: var(--s-1); color: var(--text-2); font-size: var(--fs-sm); line-height: 1.5; }
+.device-check { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; flex: none; border-radius: 50%; border: 1px solid var(--hairline-strong); color: transparent; }
+.device-check svg { width: 1rem; height: 1rem; }
+.device-card.is-on .device-check { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.setup-note { color: var(--text-2); line-height: 1.6; }
+
+/* Xbox button layout */
+.button-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-6); }
+.button-columns .section-label { margin: 0 0 var(--s-3); }
+.button-table { display: flex; flex-direction: column; }
+.button-row { display: flex; align-items: center; gap: var(--s-4); min-height: 3rem; border-bottom: 1px solid var(--hairline); }
+.button-row:last-child { border-bottom: 0; }
+.button-row kbd { min-width: 7.5rem; justify-content: center; }
+.button-row span { color: var(--text-2); font-size: var(--fs-sm); }
+
+/* Streaming settings */
+.steps { margin: 0; padding-left: 1.4rem; display: flex; flex-direction: column; gap: var(--s-3); color: var(--text-2); line-height: 1.6; }
+.steps li::marker { color: var(--text-3); }
+.service-route { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-1); font-size: var(--fs-sm); color: var(--accent-strong); }
+.service-route svg { width: 0.95rem; height: 0.95rem; }

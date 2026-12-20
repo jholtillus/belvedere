@@ -8,6 +8,7 @@ import * as input from '../core/input.js';
 import * as focus from '../core/focus.js';
 import * as router from '../core/router.js';
 import { editProfile, askNewPin } from './settings.js';
+import { deviceChoice, PAIR_REMOTE, PAIR_XBOX } from '../components/controller.js';
 import { avatar } from './profiles.js';
 
 export const chrome = false;
@@ -110,19 +111,36 @@ const STEPS = [
     }
   },
   {
-    id: 'remote', title: 'Try your remote',
-    lede: 'Pair the remote in Windows first: Settings → Bluetooth & devices → Add device. Then press its buttons here. Arrows, OK and Back should be recognised.',
-    body: ctx => {
+    id: 'remote', title: 'Choose your controller',
+    lede: 'How will you control Belvedere from the sofa? You can switch at any time in Settings → Remote. A keyboard and mouse always work too.',
+    body: async ctx => {
+      const settings = await api.settings.get();
+      let device = settings.remote.device;
+      const guide = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } });
       const seen = new Set();
       const keys = ['up', 'down', 'left', 'right', 'select', 'back'];
-      const chips = keys.map(k => h('span.chip', { 'data-key': k }, { up: 'Up', down: 'Down', left: 'Left', right: 'Right', select: 'OK', back: 'Back' }[k]));
+      let chips = [];
       const last = h('span', 'Waiting for a button…');
       ctx.cleanup = input.onRaw(e => {
-        last.textContent = `Last button: ${e.key === ' ' ? 'Space' : e.key}${e.action ? '' : ' (not mapped; add it in Settings → Remote)'}`;
+        const label = e.code === 'gamepad' ? e.key.replace(/^Gamepad /, '') : (e.key === ' ' ? 'Space' : e.key);
+        last.textContent = `Last button: ${label}${e.action ? '' : ' (not mapped; add it in Settings → Remote)'}`;
         if (e.action) { seen.add(e.action); chips.forEach(c => c.classList.toggle('is-on', seen.has(c.dataset.key))); }
       });
+      const paint = () => {
+        if (!device) { guide.replaceChildren(); return; }
+        const xbox = device === 'xbox';
+        const names = xbox ? { up: 'Up', down: 'Down', left: 'Left', right: 'Right', select: 'A', back: 'B' } : { up: 'Up', down: 'Down', left: 'Left', right: 'Right', select: 'OK', back: 'Back' };
+        chips = keys.map(k => h('span.chip', { 'data-key': k, class: seen.has(k) ? 'is-on' : '' }, names[k]));
+        guide.replaceChildren(
+          h('p.setup-note', xbox ? PAIR_XBOX : PAIR_REMOTE),
+          h('div.chip-set', chips),
+          h('div.input-test', icon(xbox ? 'gamepad' : 'remote'), last));
+      };
+      paint();
       // While testing, Back and arrows only light up their chip; Next/Back buttons still work by mouse or OK.
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } }, h('div.chip-set', chips), h('div.input-test', icon('remote'), last));
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-5)' } },
+        deviceChoice(device, async id => { device = id; await api.settings.setDevice(id).catch(() => {}); paint(); }),
+        guide);
     }
   },
   {

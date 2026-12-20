@@ -28,8 +28,13 @@ const DEFAULTS = {
       home: ['BrowserHome', 'Home'],
       playPause: ['MediaPlayPause', 'k'],
       menu: ['ContextMenu', 'm']
-    }
+    },
+    device: null                 // 'remote' (Bluetooth remote) or 'xbox' (Xbox controller); chosen in setup
   },
+  // Per-service ad reduction; on by default for the ad-supported services.
+  streaming: { adReduction: { tubi: true, pluto: true, youtube: true } },
+  // Region connection (WireGuard config, e.g. a Surfshark server) and the services routed through it.
+  tunnel: { configured: false, name: 'Italy', endpoint: null, services: [] },
   display: { startFullscreen: true, reduceMotion: false },
   updates: { channel: 'latest', lastChecked: null }
 };

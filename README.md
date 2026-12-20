@@ -23,8 +23,10 @@ npm run dist       # build the Windows installer into dist/
 | **Streaming services** | Netflix, Disney+, Max, Prime Video, Hulu, Apple TV+, Peacock, Paramount+ and YouTube, plus the free services Tubi and Pluto TV, which need no account. Sign in once from **Services**; logins are kept in a persistent, sandboxed browser partition. Signed-in services feed Home ("Popular on …") and Discover. Titles open on the service full screen; the remote's Back button closes them. |
 | **Catalog and filters** | Titles, artwork and "where to watch" come from TMDB, whose availability data is supplied by JustWatch. Filters: services, price type (subscription, free, ads, rent, buy), genres, release years, minimum score, runtime, age rating and sort. Add a free TMDB key under **Settings → Catalog**. |
 | **Local files** | Add folders under **Settings → Library**. `Title (2016).mp4` is read as a movie, `Show S01E02.mkv` as an episode. Sidecar `.vtt`/`.srt` subtitles and `.jpg` posters are picked up. Playback resumes where you stopped. |
-| **Remote control** | Bluetooth remotes pair with Windows as a keyboard or gamepad. Arrow keys, Enter, Back/Escape and media keys work out of the box; **Settings → Remote** has a live input test and lets you add any extra button. Xbox-style controllers work automatically. |
+| **Controller** | Choose **Bluetooth remote** or **Xbox controller** in the setup guide or **Settings → Remote**. Remotes pair with Windows as a keyboard; arrow keys, Enter, Back/Escape and media keys work out of the box, and any extra button can be mapped. With the Xbox controller, streaming services get an on-screen pointer (left stick, A to click), scrolling (right stick), arrow keys (D-pad), X play/pause, Y full screen, B back and View to close. |
 | **Parental controls** | Profiles with movie and TV rating limits, per-profile service access, an optional 6-digit profile PIN, and a 4-digit admin PIN that locks settings and can unlock a single title. |
+| **Ad reduction** | **Settings → Streaming**: per-service blocking of ad and tracking requests with the Ghostery engine and the EasyList family of filter lists. On by default for Tubi, Pluto TV and YouTube. Ads built into the video stream cannot be removed. |
+| **Region connection** | **Settings → Streaming**: import a WireGuard file from any WireGuard VPN (for example Surfshark's manual setup) and choose which services use it, for example Italy for Italian audio tracks. Only those services go through the VPN; the rest of the PC is unaffected. If the connection cannot start, the service does not open rather than opening directly. Uses [wireproxy](https://github.com/pufferffish/wireproxy) (ISC licence), downloaded and checksum-verified by `scripts/fetch-wireproxy.js` during `npm install` and `npm run dist`. |
 | **Updates** | **Settings → Updates**: check, download and install happen only when you press the button. An installer `.exe` can also be installed from a file for offline machines. |
 | **First-run guide** | An eight-step setup guide (profiles, admin PIN, TMDB key, services, folders, remote test) opens on first launch. Every step can be skipped; rerun it from **Settings → About**. |
 | **My List and Up next** | Add any title to a per-profile My List. Episodes roll into the next one with a 10-second countdown; titles past 95% are marked watched. |
@@ -62,7 +64,10 @@ npm run dist       # build the Windows installer into dist/
 src/main/           Electron main process
   main.js           window, IPC, single-instance lock, power, backup, Widevine start-up
   logger.js         rotating log file in %APPDATA%\Belvedere\logs
-  services.js       streaming services, sign-in windows, playback windows
+  services.js       streaming services, per-service sessions, sign-in and playback windows, controller bridge
+  service-preload.js  Xbox controller support inside service windows (pointer, keys, scrolling)
+  adblock.js        per-service ad reduction
+  tunnel.js         region connection (WireGuard via wireproxy, routed per service)
   catalog.js        TMDB / JustWatch availability and filters
   library.js        folder scanning, file-name parsing, media:// streaming with seek support
   parental.js       PIN hashing (scrypt) and rating rules

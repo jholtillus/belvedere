@@ -4,6 +4,7 @@ import { api } from '../core/bridge.js';
 import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATINGS, refreshLibrary, refreshProgress, inWatchlist, toggleWatchlist } from '../core/state.js';
 import { artwork } from '../components/card.js';
 import { pinPrompt, toast, openOverlay } from '../core/ui.js';
+import { openService } from './services.js';
 import { choice } from '../components/controls.js';
 import * as router from '../core/router.js';
 
@@ -27,7 +28,7 @@ async function unlock() {
 }
 
 function launch(serviceId, title) {
-  api.services.launch(serviceId, { query: title }).catch(e => toast(e.code === 'BLOCKED_BY_PROFILE' ? 'This service is turned off for your profile.' : 'Could not open the service.', { error: true }));
+  openService(serviceId, { query: title });
 }
 
 function offersBlock(detail) {

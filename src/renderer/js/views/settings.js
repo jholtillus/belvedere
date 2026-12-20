@@ -1,0 +1,277 @@
+import { h, btn } from '../core/dom.js';
+import { icon } from '../core/icons.js';
+import { api, isMock } from '../core/bridge.js';
+import { state, refreshLibrary, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
+import { toggle, choice, chip } from '../components/controls.js';
+import { toast, confirm, pinPrompt, openOverlay } from '../core/ui.js';
+import { avatar } from './profiles.js';
+import * as input from '../core/input.js';
+import * as router from '../core/router.js';
+
+const SECTIONS = [
+  ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
+  ['catalog', 'Catalog', 'compass'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
+  ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
+];
+const OPEN_SECTIONS = new Set(['remote', 'updates', 'about']);
+const COLORS = ['#7EB0FF', '#B59CFF', '#F2B872', '#6FD6A0', '#FF8A80', '#7FD4E8'];
+
+const panel = (title, desc, ...body) => h('section.panel', h('div.panel-head', h('div', h('h3', title), desc ? h('p', desc) : null)), ...body);
+const listRow = (label, sub, ...controls) => h('div.list-row', { 'data-nav-group': '' }, h('div.label', h('strong', label), sub ? h('span', sub) : null), ...controls);
+const errMsg = e => e.code === 'ADMIN_LOCKED' ? 'Parental controls are locked. Unlock to make changes.' : (e.message || 'Something went wrong.');
+
+export async function askNewPin(title) {
+  const first = await pinPrompt({ title, message: 'Choose a 4-digit PIN.' });
+  if (!first) return null;
+  const second = await pinPrompt({ title, message: 'Enter the same PIN again.', verify: async p => p === first });
+  return second;
+}
+
+// ---------- Profiles ----------
+export function editProfile(profile, onSaved) {
+  const p = structuredClone(profile || { name: '', color: COLORS[0], kind: 'adult', maxMovieRating: 'NC-17', maxTvRating: 'TV-MA', blockedServices: [], allowLocalUnrated: true });
+  const name = h('input.input', { value: p.name, placeholder: 'Profile name', 'data-nav': '', 'data-nav-autofocus': '', maxlength: 20 });
+  const swatches = h('div.chip-set', { 'data-nav-group': '' }, COLORS.map(c => {
+    const b = h('button.chip', { 'data-nav': '', type: 'button', class: c === p.color ? 'is-on' : '', 'aria-label': 'Color' }, h('span.dot', { style: { background: c, width: '1rem', height: '1rem' } }));
+    b.addEventListener('click', () => { p.color = c; for (const x of swatches.children) x.classList.toggle('is-on', x === b); });
+    return b;
+  }));
+  let pinChange; // undefined = unchanged, '' = remove, '1234' = set
+  const pinLabel = h('span', p.hasPin ? 'PIN is set' : 'No PIN');
+  const field = (label, control) => h('div.field', h('label', label), control);
+  const ov = openOverlay(h('div.modal.wide',
+    h('h3', profile ? 'Edit profile' : 'New profile'), h('p', 'Ratings above the limits are hidden or locked for this profile.'),
+    h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-5)' } },
+      h('div.form-grid', field('Name', name), field('Type', choice([['adult', 'Adult'], ['kids', 'Kids']], p.kind, v => { p.kind = v; })) ),
+      field('Color', swatches),
+      field('Highest movie rating', choice(MOVIE_RATINGS.map(r => [r, r]), p.maxMovieRating, v => { p.maxMovieRating = v; })),
+      field('Highest TV rating', choice(TV_RATINGS.map(r => [r, r]), p.maxTvRating, v => { p.maxTvRating = v; })),
+      field('Services available to this profile', h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, !p.blockedServices.includes(s.id), on => {
+        p.blockedServices = on ? p.blockedServices.filter(x => x !== s.id) : [...p.blockedServices, s.id];
+      }, { color: s.color })))),
+      listRow('Allow unrated local files', 'Home videos and files without a rating.', toggle(p.allowLocalUnrated, v => { p.allowLocalUnrated = v; }, 'Allow unrated')),
+      listRow('Profile PIN', null, pinLabel,
+        btn(p.hasPin ? 'Change' : 'Set PIN', { cls: 'sm', onClick: async () => { const pin = await askNewPin('Profile PIN'); if (pin) { pinChange = pin; pinLabel.textContent = 'New PIN ready'; } } }),
+        p.hasPin ? btn('Remove', { cls: 'sm ghost danger', onClick: () => { pinChange = ''; pinLabel.textContent = 'PIN will be removed'; } }) : null)),
+    h('div.btn-row',
+      btn('Cancel', { cls: 'ghost', onClick: () => ov.close() }),
+      btn('Save profile', { cls: 'accent', onClick: async () => {
+        if (!name.value.trim()) { name.focus(); toast('Give the profile a name.', { error: true }); return; }
+        try { await api.profiles.save({ ...p, name: name.value.trim(), pin: pinChange }); ov.close(); onSaved(); }
+        catch (e) { toast(errMsg(e), { error: true }); }
+      } }))));
+}
+
+async function profilesSection(body, repaint) {
+  const profiles = await api.profiles.list();
+  body.append(panel('Profiles', 'Each profile has its own rating limits, services and optional PIN.',
+    h('div.list', profiles.map(p => h('div.list-row', { 'data-nav-group': '' },
+      avatar(p),
+      h('div.label', h('strong', p.name), h('span', `${p.kind === 'kids' ? 'Kids' : 'Adult'} · Movies up to ${p.maxMovieRating} · TV up to ${p.maxTvRating}${p.hasPin ? ' · PIN' : ''}`)),
+      btn('Edit', { cls: 'sm', icon: icon('edit'), onClick: () => editProfile(p, repaint) }),
+      profiles.length > 1 ? btn('', { cls: 'icon sm ghost', icon: icon('trash'), attrs: { 'aria-label': `Delete ${p.name}` }, onClick: async () => {
+        if (await confirm({ title: `Delete ${p.name}?`, message: 'Watch progress stays, but this profile and its limits are removed.', okLabel: 'Delete', danger: true })) {
+          try { await api.profiles.remove(p.id); repaint(); } catch (e) { toast(errMsg(e), { error: true }); }
+        }
+      } }) : null))),
+    h('div.btn-row', { style: { marginTop: 'var(--s-5)' } }, btn('Add profile', { icon: icon('plus'), onClick: () => editProfile(null, repaint) }),
+      btn('Switch profile', { cls: 'ghost', icon: icon('users'), onClick: () => router.go('profiles', {}, { root: true }) }))));
+}
+
+// ---------- Parental ----------
+async function parentalSection(body, repaint) {
+  const p = await api.parental.get();
+  body.append(
+    panel('Admin PIN', 'When set, changing profiles, services, folders and settings requires this PIN. It also unlocks individual titles above a profile’s limit.',
+      h('div.list',
+        listRow('Admin PIN', p.hasAdminPin ? 'Set' : 'Not set',
+          btn(p.hasAdminPin ? 'Change PIN' : 'Set PIN', { cls: 'sm', onClick: async () => {
+            const pin = await askNewPin('Admin PIN'); if (!pin) return;
+            try { await api.parental.save({ adminPin: pin }); toast('Admin PIN saved'); repaint(); } catch (e) { toast(errMsg(e), { error: true }); }
+          } }),
+          p.hasAdminPin ? btn('Remove', { cls: 'sm ghost danger', onClick: async () => {
+            try { await api.parental.save({ adminPin: '' }); toast('Admin PIN removed'); repaint(); } catch (e) { toast(errMsg(e), { error: true }); }
+          } }) : null),
+        p.hasAdminPin ? listRow('Lock settings now', 'Settings unlock for 10 minutes after the PIN is entered.', btn('Lock', { cls: 'sm', icon: icon('lock'), onClick: async () => { await api.parental.lock(); repaint(); } })) : null)),
+    panel('How limits apply', null,
+      h('p', 'Local files use the rating you assign in each title’s details. Catalog results are filtered by US certification for movies; TV is limited to family and kids genres when a profile’s TV limit is below TV-MA. Inside a streaming service, that service’s own profile and parental settings still apply, so set a matching kids profile there too.')));
+}
+
+// ---------- Library ----------
+async function librarySection(body, repaint) {
+  await refreshLibrary();
+  const lib = state.library;
+  const scanNow = async () => {
+    toast('Scanning…');
+    const stop = api.library.onProgress ? api.library.onProgress(p => { status.textContent = `Matching titles with TMDB · ${p.done} of ${p.total}`; }) : null;
+    try { await api.library.scan(); } finally { stop && stop(); }
+    repaint();
+  };
+  const status = h('span');
+  const missing = lib.missingFolders || [];
+  body.append(panel('Video folders', `${lib.items.length} files${lib.lastScan ? ` · scanned ${new Date(lib.lastScan).toLocaleString()}` : ''}`,
+    missing.length ? h('div.lock-note', { style: { marginBottom: 'var(--s-5)' } }, icon('info'), `Not connected: ${missing.join(', ')}. Titles from it are kept and return when the drive is back.`) : null,
+    h('div.list', lib.folders.length ? lib.folders.map(f => listRow(f.split(/[\\/]/).pop() || f, f,
+      btn('', { cls: 'icon sm ghost', icon: icon('trash'), attrs: { 'aria-label': 'Remove folder' }, onClick: async () => { try { await api.library.removeFolder(f); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } } })))
+      : [h('p', 'No folders yet.')]),
+    h('div.btn-row', { style: { marginTop: 'var(--s-5)' } },
+      btn('Add folder', { icon: icon('plus'), onClick: async () => { try { await api.library.addFolder(); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } } }),
+      btn('Rescan', { cls: 'ghost', icon: icon('refresh'), onClick: scanNow }), status)),
+    panel('Artwork and ratings', state.catalog.hasKey ? 'Looks up each title on TMDB once: poster, backdrop, synopsis and the official age rating used by parental controls. Ratings you set yourself are never replaced.' : 'Add a TMDB key under Catalog to fetch posters, synopses and official age ratings for your files.',
+      h('div.list',
+        listRow('Match files with TMDB', 'Runs after each scan.', toggle(lib.matchMetadata !== false, async v => { try { await api.library.setMatching(v); } catch (e) { toast(errMsg(e), { error: true }); } }, 'Match files')),
+        listRow('Match again', 'Clears earlier matches and looks every title up again.', btn('Rematch', { cls: 'sm', onClick: async () => { try { toast('Matching…'); await api.library.rematch(); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } } })))),
+    panel('Naming', 'Recognised automatically:', h('div.key-list', h('kbd', 'Title (2016).mp4'), h('kbd', 'Show S01E02.mkv'), h('kbd', 'Title.vtt / .srt subtitles'), h('kbd', 'Title.jpg poster'))));
+}
+
+// ---------- Catalog ----------
+async function catalogSection(body) {
+  const cfg = await api.catalog.config();
+  const key = h('input.input', { placeholder: cfg.hasKey ? `Saved key ${cfg.tmdbApiKey}` : 'TMDB API key or read access token', 'data-nav': '', spellcheck: false, style: { flex: 1 } });
+  const region = h('input.input', { value: cfg.region, 'data-nav': '', maxlength: 2, style: { width: '6rem', textTransform: 'uppercase' } });
+  body.append(
+    panel('TMDB connection', 'Titles, artwork and “where to watch” data. Availability is provided by JustWatch through TMDB. A free key is available from themoviedb.org under Settings → API.',
+      h('div', { style: { display: 'flex', gap: 'var(--s-3)' }, 'data-nav-group': '' }, key,
+        btn('Save key', { cls: 'accent', onClick: async () => {
+          if (!key.value.trim()) return;
+          try {
+            await api.catalog.setConfig({ tmdbApiKey: key.value.trim() });
+            state.catalog = await api.catalog.config(); key.value = ''; key.placeholder = `Saved key ${state.catalog.tmdbApiKey}`;
+            await api.catalog.test().then(() => toast('Key saved and working')).catch(() => toast('Key saved, but TMDB rejected it. Check the key and your connection.', { error: true }));
+          }
+          catch (e) { toast(errMsg(e), { error: true }); }
+        } }))),
+    panel('Region', 'Availability differs by country. Use a two-letter code such as US, CA or GB.',
+      h('div', { style: { display: 'flex', gap: 'var(--s-3)' }, 'data-nav-group': '' }, region,
+        cfg.hasKey ? btn('Test connection', { cls: 'ghost', onClick: () => api.catalog.test().then(() => toast('TMDB connection works')).catch(() => toast('TMDB did not respond. Check the key and your internet connection.', { error: true })) }) : null,
+        btn('Save region', { onClick: async () => { try { await api.catalog.setConfig({ region: region.value.trim().toUpperCase() }); toast('Region saved'); } catch (e) { toast(errMsg(e), { error: true }); } } }))));
+}
+
+// ---------- Remote ----------
+const ACTIONS = [['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right'], ['select', 'Select / OK'], ['back', 'Back'], ['home', 'Home'], ['playPause', 'Play / Pause'], ['menu', 'Menu / Filters']];
+
+async function remoteSection(body, repaint) {
+  const settings = await api.settings.get();
+  const map = structuredClone(input.getKeymap());
+  const last = h('span', 'Press any button on your remote.');
+  const stopRaw = input.onRaw(e => { last.replaceChildren(h('kbd', e.key === ' ' ? 'Space' : e.key), h('span', e.action ? `→ ${ACTIONS.find(a => a[0] === e.action)[1]}` : '→ not mapped')); });
+  const saveMap = async next => {
+    try { await api.settings.set('remote', { ...settings.remote, keymap: next }); input.setKeymap(next); repaint(); }
+    catch (e) { toast(errMsg(e), { error: true }); }
+  };
+  body.append(
+    panel('Test your remote', 'Pair the remote in Windows Bluetooth settings first. Most remotes appear as a keyboard or gamepad and work without drivers.',
+      h('div.input-test', icon('remote'), last)),
+    panel('Button mapping', 'Add a button when your remote sends a key Belvedere doesn’t recognise.',
+      h('div.list', ACTIONS.map(([action, label]) => listRow(label, null,
+        h('div.key-list', map[action].map(k => h('kbd', k === ' ' ? 'Space' : k))),
+        btn('Add button', { cls: 'sm', onClick: async () => {
+          toast(`Press the button for “${label}”`);
+          const key = await input.learnNext();
+          if (!map[action].includes(key)) await saveMap({ ...map, [action]: [...map[action], key] });
+        } })))),
+      h('div.btn-row', { style: { marginTop: 'var(--s-5)' } }, btn('Reset to defaults', { cls: 'ghost', icon: icon('refresh'), onClick: () => saveMap(null) }))),
+    panel('Gamepads', 'Xbox-style controllers work automatically: D-pad or left stick to move, A to select, B to go back, Menu for filters, X for play/pause.'));
+  return stopRaw;
+}
+
+// ---------- Display ----------
+async function displaySection(body) {
+  const s = await api.settings.get();
+  const set = async patch => { try { s.display = await api.settings.set('display', { ...s.display, ...patch }); document.documentElement.classList.toggle('reduce-motion', Boolean(s.display.reduceMotion)); } catch (e) { toast(errMsg(e), { error: true }); } };
+  const startup = await api.app.getStartup().catch(() => false);
+  body.append(panel('Display', null, h('div.list',
+    listRow('Start with Windows', 'Opens Belvedere when you sign in to the PC, for a console-like setup.', toggle(startup, async v => { try { await api.app.setStartup(v); } catch (e) { toast(errMsg(e), { error: true }); } }, 'Start with Windows')),
+    listRow('Start in full screen', 'Recommended for TVs.', toggle(s.display.startFullscreen, v => set({ startFullscreen: v }), 'Start full screen')),
+    listRow('Reduce motion', 'Turns off focus and page animations.', toggle(s.display.reduceMotion, v => set({ reduceMotion: v }), 'Reduce motion')),
+    listRow('Full screen', 'Toggle now.', btn('Toggle', { cls: 'sm', icon: icon('maximize'), onClick: () => api.app.toggleFullscreen() })))));
+}
+
+// ---------- Updates ----------
+async function updatesSection(body) {
+  const box = h('div');
+  const paint = st => {
+    const label = { idle: 'Not checked yet', checking: 'Checking…', current: 'You’re up to date', available: `Version ${st.available?.version} is available`, downloading: `Downloading… ${st.progress || 0}%`, ready: 'Ready to install', error: st.error, unavailable: st.error }[st.state] || st.state;
+    box.replaceChildren(
+      panel('Software update', `Installed version ${st.version}${st.lastChecked ? ` · last checked ${new Date(st.lastChecked).toLocaleString()}` : ''}`,
+        h('div.list',
+          listRow(label, st.state === 'available' ? 'Updates only download and install when you choose.' : null,
+            st.state === 'available' ? btn('Download', { cls: 'accent', icon: icon('download'), onClick: async () => paint({ ...st, state: 'downloading', progress: 0 }) || paint(await api.updates.download()) }) : null,
+            st.state === 'ready' ? btn('Restart and install', { cls: 'accent', icon: icon('power'), onClick: () => api.updates.install() }) : null,
+            !['available', 'ready', 'downloading', 'checking'].includes(st.state) ? btn('Check for updates', { icon: icon('refresh'), onClick: async () => { paint({ ...st, state: 'checking' }); paint(await api.updates.check()); } }) : null)),
+        st.state === 'downloading' ? h('div.progress-bar', { style: { marginTop: 'var(--s-4)' } }, h('span', { style: { width: `${st.progress || 0}%` } })) : null,
+        st.available?.notes ? h('div', { style: { marginTop: 'var(--s-5)' } }, h('div.section-label', { style: { marginTop: 0, marginBottom: 'var(--s-3)' } }, 'What’s new'), h('p', { style: { whiteSpace: 'pre-line' } }, st.available.notes)) : null),
+      panel('Install from a file', 'For offline machines: choose a Belvedere installer you downloaded yourself.',
+        h('div.btn-row', btn('Choose installer…', { icon: icon('folder'), onClick: () => api.updates.installFromFile() }))));
+  };
+  paint(await api.updates.status());
+  body.append(box);
+  return api.updates.onStatus(paint);
+}
+
+// ---------- About ----------
+async function aboutSection(body) {
+  const info = await api.app.info();
+  const tmdb = state.catalog.hasKey ? await api.catalog.test().then(() => 'Connected').catch(() => 'Key saved, not responding') : 'No key';
+  const drm = { ready: 'Ready', unavailable: 'Not installed yet (needs internet on first start)', missing: 'Not supported by this build', unknown: 'Checking' }[info.widevine] || info.widevine;
+  const signedIn = state.services.filter(s => s.signedIn).map(s => s.name);
+  body.append(
+    panel('Status', 'Share this when asking for help.', h('div.list',
+      listRow('Version', `${info.version} · Electron ${info.electron}${info.packaged ? '' : ' · development'}`),
+      listRow('Streaming copy protection (Widevine)', drm),
+      listRow('Catalog (TMDB)', tmdb),
+      listRow('Signed-in services', signedIn.length ? signedIn.join(', ') : 'None'),
+      listRow('Library', `${state.library.items.length} files in ${state.library.folders.length} folders`),
+      listRow('Data folder', info.dataDir || '', btn('Open logs', { cls: 'sm', icon: icon('folder'), onClick: () => api.app.openLogs() })))),
+    panel('Setup', null, h('div.list', listRow('Run the setup guide again', 'Walks through profiles, catalog, services, folders and remote.', btn('Start', { cls: 'sm', onClick: () => router.go('setup', {}, { root: true }) })))),
+    panel('Credits', null, h('p', 'This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is provided by JustWatch.')));
+}
+
+// ---------- Backup ----------
+async function backupSection(body) {
+  body.append(
+    panel('Back up settings', 'Saves profiles, PINs, services, folders, ratings, watch progress, My List and remote buttons to one file. Streaming logins are not included; sign in again after a restore.',
+      h('div.btn-row', btn('Save backup…', { icon: icon('download'), onClick: async () => { const f = await api.backup.export().catch(() => null); if (f) toast('Backup saved'); } }))),
+    panel('Restore', 'Replaces everything on this PC with the backup. Belvedere reloads afterwards.',
+      h('div.btn-row', btn('Restore from file…', { icon: icon('folder'), onClick: async () => {
+        if (!(await confirm({ title: 'Restore a backup?', message: 'Current profiles and settings on this PC will be replaced.', okLabel: 'Restore', danger: true }))) return;
+        try { await api.backup.import(); } catch (e) { toast(e.code === 'NOT_A_BACKUP' ? 'That file is not a Belvedere backup.' : errMsg(e), { error: true }); }
+      } }))));
+}
+
+const RENDER = { backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
+
+export async function render(el, params) {
+  let section = params.section || 'profiles';
+  let cleanup = null;
+  const nav = h('nav.settings-nav', { 'data-nav-group': '' });
+  const panelEl = h('div.settings-panel');
+
+  const show = async (focusPanel = false) => {
+    if (cleanup) { cleanup(); cleanup = null; }
+    params.section = section;
+    for (const b of nav.children) b.classList.toggle('is-on', b.dataset.section === section);
+    const body = h('div');
+    panelEl.replaceChildren(body);
+    const parental = await api.parental.get();
+    if (!parental.unlocked && !OPEN_SECTIONS.has(section)) {
+      body.append(h('div.empty', { style: { margin: 0 } }, icon('lock'), h('h3', 'Settings are locked'), h('p', 'Enter the admin PIN to change profiles, services and parental controls.'),
+        h('div.btn-row', btn('Unlock', { cls: 'accent', icon: icon('unlock'), onClick: async () => {
+          const ok = await pinPrompt({ title: 'Admin PIN', verify: async p => { try { await api.parental.unlock(p); return true; } catch { return false; } } });
+          if (ok) show(true);
+        } }))));
+    } else {
+      cleanup = await RENDER[section](body, () => show(true)) || null;
+    }
+    if (focusPanel) requestAnimationFrame(() => panelEl.querySelector('[data-nav]')?.focus());
+  };
+
+  for (const [id, label, ic] of SECTIONS) {
+    const b = h('button', { 'data-nav': '', type: 'button', 'data-section': id, 'data-nav-autofocus': id === section ? '' : null }, icon(ic), label);
+    b.addEventListener('click', () => { section = id; show(); });
+    nav.append(b);
+  }
+  el.append(h('header.page-head', h('h1', 'Settings'), isMock ? h('span.badge', 'Browser preview') : null), h('div.settings-layout', nav, panelEl));
+  await show();
+  return () => cleanup && cleanup();
+}

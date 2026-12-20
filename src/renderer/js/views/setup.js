@@ -1,0 +1,176 @@
+// First-run setup guide. Every step can be skipped and revisited from Settings → About.
+import { h, btn } from '../core/dom.js';
+import { icon } from '../core/icons.js';
+import { api, isMock } from '../core/bridge.js';
+import { state, refreshServices, refreshLibrary } from '../core/state.js';
+import { toast } from '../core/ui.js';
+import * as input from '../core/input.js';
+import * as focus from '../core/focus.js';
+import * as router from '../core/router.js';
+import { editProfile, askNewPin } from './settings.js';
+import { avatar } from './profiles.js';
+
+export const chrome = false;
+
+const row = (label, sub, ...controls) => h('div.list-row', { 'data-nav-group': '' }, h('div.label', h('strong', label), sub ? h('span', sub) : null), ...controls);
+
+const STEPS = [
+  {
+    id: 'welcome', title: 'Welcome to Belvedere',
+    lede: 'Your streaming services and your own videos in one place, built for the TV and a remote. This takes about five minutes; every step can be skipped and changed later in Settings.',
+    body: () => h('div.setup-points',
+      point('users', 'Profiles and parental controls', 'Rating limits and PINs for each person.'),
+      point('compass', 'Catalog', 'Titles, artwork and where to watch them.'),
+      point('tv', 'Streaming services', 'Sign in once; Belvedere remembers.'),
+      point('folder', 'Your video files', 'Movies and shows from your drives.'),
+      point('remote', 'Remote', 'Check every button works.'))
+  },
+  {
+    id: 'profiles', title: 'Who watches here?',
+    lede: 'Each profile has its own movie and TV rating limits, services and optional PIN. A Kids profile is included; edit it or add more.',
+    body: async ctx => {
+      const list = h('div.list');
+      const paint = async () => {
+        const profiles = await api.profiles.list();
+        list.replaceChildren(...profiles.map(p => row(p.name, `${p.kind === 'kids' ? 'Kids' : 'Adult'} · movies up to ${p.maxMovieRating} · TV up to ${p.maxTvRating}${p.hasPin ? ' · PIN' : ''}`,
+          btn('Edit', { cls: 'sm', icon: icon('edit'), onClick: () => editProfile(p, paint) }))));
+        list.querySelectorAll('.list-row').forEach((r, i) => r.prepend(avatar(profiles[i])));
+      };
+      await paint();
+      return h('div', list, h('div.btn-row', { style: { marginTop: 'var(--s-5)' } }, btn('Add profile', { icon: icon('plus'), onClick: () => editProfile(null, paint) })));
+    }
+  },
+  {
+    id: 'pin', title: 'Protect the settings',
+    lede: 'An admin PIN stops anyone else from changing profiles, limits, services or folders, and lets you unlock a single title for a child. Recommended when kids use this TV.',
+    body: async () => {
+      const p = await api.parental.get();
+      const status = h('span', p.hasAdminPin ? 'Admin PIN is set.' : 'No admin PIN yet.');
+      return h('div.list', row('Admin PIN', null, status, btn(p.hasAdminPin ? 'Change PIN' : 'Set PIN', { cls: 'accent', icon: icon('lock'), onClick: async () => {
+        const pin = await askNewPin('Admin PIN'); if (!pin) return;
+        try { await api.parental.save({ adminPin: pin }); await api.parental.unlock(pin); status.textContent = 'Admin PIN is set.'; toast('Admin PIN saved'); }
+        catch { toast('Could not save the PIN.', { error: true }); }
+      } })), h('p', { style: { marginTop: 'var(--s-4)', fontSize: 'var(--fs-sm)' } }, 'Tip: give adult profiles their own PIN too, so a child can’t simply pick an adult profile.'));
+    }
+  },
+  {
+    id: 'catalog', title: 'Connect the catalog',
+    lede: 'Belvedere gets titles, artwork and “where to watch” from TMDB, with availability supplied by JustWatch. The key is free: sign up at themoviedb.org, open Settings → API, request a key, then type it here.',
+    body: async () => {
+      const cfg = await api.catalog.config();
+      const key = h('input.input', { placeholder: cfg.hasKey ? `Saved key ${cfg.tmdbApiKey}` : 'API key or read access token', 'data-nav': '', spellcheck: false, style: { flex: 1 } });
+      const region = h('input.input', { value: cfg.region, 'data-nav': '', maxlength: 2, style: { width: '6rem', textTransform: 'uppercase' } });
+      const result = h('span.setup-result', cfg.hasKey ? 'A key is already saved.' : '');
+      const save = async () => {
+        try {
+          const patch = { region: region.value.trim().toUpperCase() || 'US' };
+          if (key.value.trim()) patch.tmdbApiKey = key.value.trim();
+          await api.catalog.setConfig(patch);
+          state.catalog = await api.catalog.config();
+          await api.catalog.test();
+          result.textContent = 'Connected. Titles will load on Home and Discover.';
+          result.className = 'setup-result ok';
+        } catch { result.textContent = 'TMDB rejected the key or could not be reached. Check it and your internet connection.'; result.className = 'setup-result error'; }
+      };
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } },
+        h('div', { style: { display: 'flex', gap: 'var(--s-3)' }, 'data-nav-group': '' }, key, region, btn('Save and test', { cls: 'accent', onClick: save })),
+        result);
+    }
+  },
+  {
+    id: 'services', title: 'Sign in to your services',
+    lede: 'Choose Sign in, log in with your usual account in the window that opens, then close that window. Logins are stored only on this PC. If one still shows Not signed in, mark it on the Services page later.',
+    body: async () => {
+      const list = h('div.setup-services', { 'data-nav-group': '' });
+      const paint = async () => {
+        await refreshServices();
+        list.replaceChildren(...state.services.map(s => h('div.setup-service',
+          h('span.service-mark', { style: { background: s.color } }, s.name.slice(0, 1)),
+          h('div.label', h('strong', s.name), h('span', { class: s.signedIn ? 'status ok' : 'status' }, s.signedIn ? 'Signed in' : 'Not signed in')),
+          s.signedIn ? null : btn('Sign in', { cls: 'sm', onClick: async () => { toast(`Close the ${s.name} window when you’ve signed in.`); state.services = await api.services.signIn(s.id); paint(); } }))));
+      };
+      await paint();
+      return list;
+    }
+  },
+  {
+    id: 'library', title: 'Add your video folders',
+    lede: 'Point Belvedere at the folders that hold your movies and shows, on this PC, an external drive or a network share. Name files like “Arrival (2016).mp4” or “Show Name S01E02.mkv”.',
+    body: async () => {
+      const list = h('div.list');
+      const paint = async () => {
+        await refreshLibrary();
+        const lib = state.library;
+        list.replaceChildren(...(lib.folders.length ? lib.folders.map(f => row(f.split(/[\\/]/).pop() || f, f)) : [h('p', 'No folders yet.')]));
+        if (lib.folders.length) list.append(row(`${lib.items.length} videos found`, state.catalog.hasKey ? 'Posters and age ratings are fetched from TMDB.' : null));
+      };
+      await paint();
+      return h('div', list, h('div.btn-row', { style: { marginTop: 'var(--s-5)' } },
+        btn('Add folder', { cls: 'accent', icon: icon('plus'), onClick: async () => { try { await api.library.addFolder(); toast('Scanning…'); await paint(); } catch { toast('Unlock settings to add folders.', { error: true }); } } })));
+    }
+  },
+  {
+    id: 'remote', title: 'Try your remote',
+    lede: 'Pair the remote in Windows first: Settings → Bluetooth & devices → Add device. Then press its buttons here. Arrows, OK and Back should be recognised.',
+    body: ctx => {
+      const seen = new Set();
+      const keys = ['up', 'down', 'left', 'right', 'select', 'back'];
+      const chips = keys.map(k => h('span.chip', { 'data-key': k }, { up: 'Up', down: 'Down', left: 'Left', right: 'Right', select: 'OK', back: 'Back' }[k]));
+      const last = h('span', 'Waiting for a button…');
+      ctx.cleanup = input.onRaw(e => {
+        last.textContent = `Last button: ${e.key === ' ' ? 'Space' : e.key}${e.action ? '' : ' (not mapped; add it in Settings → Remote)'}`;
+        if (e.action) { seen.add(e.action); chips.forEach(c => c.classList.toggle('is-on', seen.has(c.dataset.key))); }
+      });
+      // While testing, Back and arrows only light up their chip; Next/Back buttons still work by mouse or OK.
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } }, h('div.chip-set', chips), h('div.input-test', icon('remote'), last));
+    }
+  },
+  {
+    id: 'done', title: 'You’re all set',
+    lede: 'Pick a profile to start. Everything here lives in Settings, and updates install only when you choose: Settings → Updates.',
+    body: () => h('div.setup-points',
+      point('download', 'Updates', 'Check from Settings → Updates whenever you like.'),
+      point('archive', 'Backup', 'Save your setup to a file from Settings → Backup.'),
+      point('power', 'Power menu', 'The power icon at the top right minimizes, sleeps the PC or quits.'))
+  }
+];
+
+function point(ic, title, text) {
+  return h('div.setup-point', icon(ic), h('div', h('strong', title), h('span', text)));
+}
+
+export async function render(el, params) {
+  el.classList.add('setup-view');
+  let index = Math.max(0, STEPS.findIndex(s => s.id === params.step));
+  const ctx = { cleanup: null };
+  const card = h('section.setup-card');
+  el.append(card);
+
+  const finish = async () => {
+    await api.setup.complete().catch(() => {});
+    router.go('profiles', {}, { root: true });
+  };
+
+  const show = async () => {
+    if (ctx.cleanup) { ctx.cleanup(); ctx.cleanup = null; }
+    const step = STEPS[index];
+    params.step = step.id;
+    const last = index === STEPS.length - 1;
+    const body = await step.body(ctx);
+    card.replaceChildren(
+      h('header.setup-head',
+        h('div.setup-progress', STEPS.map((s, i) => h('span', { class: i < index ? 'done' : i === index ? 'current' : '' }))),
+        h('span.setup-count', `Step ${index + 1} of ${STEPS.length}`)),
+      h('h1', step.title),
+      h('p.setup-lede', step.lede),
+      h('div.setup-body', body),
+      h('footer.setup-foot', { 'data-nav-group': '' },
+        index > 0 ? btn('Back', { cls: 'ghost', icon: icon('back'), onClick: () => { index--; show(); } }) : btn('Skip setup', { cls: 'ghost', onClick: finish }),
+        h('span', { style: { flex: 1 } }),
+        !last && index > 0 ? btn('Skip this step', { cls: 'ghost', onClick: () => { index++; show(); } }) : null,
+        btn(last ? 'Choose a profile' : index === 0 ? 'Get started' : 'Next', { cls: 'accent', attrs: { 'data-nav-autofocus': '' }, onClick: () => { if (last) finish(); else { index++; show(); } } })));
+    requestAnimationFrame(() => focus.focusFirst(card));
+  };
+  await show();
+  return () => ctx.cleanup && ctx.cleanup();
+}

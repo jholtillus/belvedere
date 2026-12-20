@@ -1,0 +1,112 @@
+// Spatial navigation for remotes and gamepads.
+// Focusable elements carry [data-nav]. Optional [data-nav-group] remembers the last
+// focused child so moving back into a row returns to where you left it.
+// The topmost [data-nav-scope] (modals, drawers, the player) traps focus.
+
+const memory = new WeakMap();
+
+function scopeRoot() {
+  const scopes = [...document.querySelectorAll('[data-nav-scope]')];
+  return scopes.length ? scopes[scopes.length - 1] : document.body;
+}
+
+function visible(el) {
+  if (el.disabled || el.closest('[inert]')) return false;
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return false;
+  const s = getComputedStyle(el);
+  return s.visibility !== 'hidden' && s.display !== 'none';
+}
+
+export function focusables(root = scopeRoot()) {
+  return [...root.querySelectorAll('[data-nav]')].filter(visible);
+}
+
+export function current() {
+  const a = document.activeElement;
+  return a && a.hasAttribute && a.hasAttribute('data-nav') && scopeRoot().contains(a) ? a : null;
+}
+
+export function focus(el, { scroll = true } = {}) {
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  const group = el.closest('[data-nav-group]');
+  if (group) memory.set(group, el);
+  if (scroll) reveal(el);
+}
+
+function reveal(el) {
+  const track = el.closest('.row-track');
+  if (track) {
+    const t = track.getBoundingClientRect(), r = el.getBoundingClientRect();
+    const pad = parseFloat(getComputedStyle(track).paddingLeft) || 0;
+    if (r.left < t.left + pad) track.scrollBy({ left: r.left - t.left - pad });
+    else if (r.right > t.right - pad) track.scrollBy({ left: r.right - t.right + pad });
+  }
+  const top = el.closest('[data-scroll-top]');
+  const view = el.closest('.view');
+  if (top && view) { view.scrollTo({ top: 0 }); return; }
+  (el.closest('.row') || el).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+export function focusFirst(root) {
+  const scope = root || scopeRoot();
+  const preferred = scope.querySelector('[data-nav-autofocus]');
+  focus(preferred && visible(preferred) ? preferred : focusables(scope)[0], { scroll: false });
+}
+
+const DIRS = {
+  up:    { axis: 'y', sign: -1 }, down:  { axis: 'y', sign: 1 },
+  left:  { axis: 'x', sign: -1 }, right: { axis: 'x', sign: 1 }
+};
+
+export function move(dir) {
+  const from = current();
+  if (!from) { focusFirst(); return true; }
+  const { axis, sign } = DIRS[dir];
+  const a = from.getBoundingClientRect();
+  const ac = { x: a.left + a.width / 2, y: a.top + a.height / 2 };
+  let best = null, bestScore = Infinity;
+
+  for (const el of focusables()) {
+    if (el === from) continue;
+    const b = el.getBoundingClientRect();
+    // Candidate must lie beyond the current element's leading edge in that direction.
+    const ahead = axis === 'x'
+      ? (sign > 0 ? b.left >= a.right - 4 : b.right <= a.left + 4)
+      : (sign > 0 ? b.top >= a.bottom - 4 : b.bottom <= a.top + 4);
+    if (!ahead) continue;
+    const bc = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    const primary = axis === 'x' ? Math.abs(bc.x - ac.x) : Math.abs(bc.y - ac.y);
+    // Overlap on the cross axis is strongly preferred (keeps movement in a straight line).
+    const overlap = axis === 'x'
+      ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+      : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+    const cross = overlap > 0 ? 0 : (axis === 'x' ? Math.abs(bc.y - ac.y) : Math.abs(bc.x - ac.x));
+    const score = primary + cross * 3;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (!best) return false;
+
+  // Entering a different group: restore that group's remembered element.
+  const targetGroup = best.closest('[data-nav-group]');
+  if (targetGroup && targetGroup !== from.closest('[data-nav-group]')) {
+    const remembered = memory.get(targetGroup);
+    if (remembered && remembered.isConnected && visible(remembered)) best = remembered;
+  }
+  focus(best);
+  return true;
+}
+
+// Keep memory in sync when the mouse is used.
+document.addEventListener('focusin', e => {
+  const el = e.target;
+  if (el && el.closest) { const g = el.closest('[data-nav-group]'); if (g) memory.set(g, el); }
+});
+document.addEventListener('mouseover', e => {
+  if (document.body.classList.contains('using-remote')) return;
+  const active = document.activeElement;
+  if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return; // don't pull focus out of a text box
+  const el = e.target.closest && e.target.closest('[data-nav]');
+  if (el && scopeRoot().contains(el) && el.tagName !== 'INPUT') el.focus({ preventScroll: true });
+});

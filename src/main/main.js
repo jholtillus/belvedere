@@ -1,0 +1,276 @@
+'use strict';
+const path = require('path');
+const fs = require('fs/promises');
+const { execFile } = require('child_process');
+const { app, BrowserWindow, ipcMain, dialog, protocol, shell, powerSaveBlocker, components } = require('electron');
+const log = require('./logger');
+const store = require('./store');
+const services = require('./services');
+const library = require('./library');
+const catalog = require('./catalog');
+const updater = require('./updater');
+const parental = require('./parental');
+
+const isDev = process.argv.includes('--dev');
+let win = null;
+let awakeId = null;
+let widevine = 'unknown'; // ready | unavailable | missing (not the castlabs build)
+
+// One Belvedere at a time: a second launch (e.g. a desktop shortcut pressed twice) focuses the first.
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true, bypassCSP: false } }
+]);
+
+// Bluetooth remotes arrive as keyboard (HID) input; reuse the user's key map in service windows.
+function remoteAction(input) {
+  const map = store.get('remote').keymap || store.DEFAULTS.remote.keymap;
+  for (const action of ['back', 'home']) {
+    const keys = map[action] || [];
+    if (keys.includes(input.key) || keys.includes(input.code)) return action;
+  }
+  return null;
+}
+
+function openExternal(url) {
+  if (/^https:\/\//i.test(url)) shell.openExternal(url);
+}
+
+function publicProfile(p) {
+  const { pinHash, ...rest } = p;
+  return { ...rest, hasPin: Boolean(pinHash) };
+}
+
+function activeProfile() {
+  return store.get('profiles').find(p => p.id === store.get('activeProfileId')) || null;
+}
+
+let adminUnlockedUntil = 0;
+function requireAdmin() {
+  const { adminPinHash } = store.get('parental');
+  if (adminPinHash && Date.now() > adminUnlockedUntil) throw new Error('ADMIN_LOCKED');
+}
+
+function createWindow() {
+  const { startFullscreen } = store.get('display');
+  win = new BrowserWindow({
+    width: 1600, height: 900, minWidth: 1100, minHeight: 680,
+    fullscreen: startFullscreen && !isDev,
+    backgroundColor: '#0B0D11', autoHideMenuBar: true, show: false,
+    title: 'Belvedere',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+  });
+  win.once('ready-to-show', () => win.show());
+  // The interface never navigates away or opens windows itself; links go to the default browser.
+  win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', e => e.preventDefault());
+  win.webContents.on('render-process-gone', (_e, d) => { log.error(`Renderer gone: ${d.reason}`); if (d.reason !== 'clean-exit') win.reload(); });
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  if (isDev) win.webContents.openDevTools({ mode: 'detach' });
+}
+
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (_e, ...args) => {
+    try { return { ok: true, data: await fn(...args) }; }
+    catch (err) {
+      if (!['ADMIN_LOCKED', 'BAD_PIN', 'PIN_COOLDOWN', 'TMDB_KEY_MISSING'].includes(err.code || err.message)) log.warn(`${channel}: ${err.message}`);
+      return { ok: false, error: err.code || err.message };
+    }
+  });
+}
+
+function registerIpc() {
+  // Profiles & parental controls
+  handle('profiles:list', () => store.get('profiles').map(publicProfile));
+  handle('profiles:active', () => { const p = activeProfile(); return p ? publicProfile(p) : null; });
+  handle('profiles:select', (id, pin) => {
+    const p = store.get('profiles').find(x => x.id === id);
+    if (!p) throw new Error('NOT_FOUND');
+    if (p.pinHash && !parental.verifyPin(pin || '', p.pinHash)) throw new Error('BAD_PIN');
+    store.set('activeProfileId', id);
+    return publicProfile(p);
+  });
+  handle('profiles:save', profile => {
+    requireAdmin();
+    store.update('profiles', list => {
+      const existing = list.find(p => p.id === profile.id);
+      const { pin, hasPin, ...data } = profile;
+      const next = { ...(existing || { id: `p-${Date.now().toString(36)}`, pinHash: null, blockedServices: [] }), ...data };
+      if (pin === '') next.pinHash = null; else if (pin) next.pinHash = parental.hashPin(pin);
+      return existing ? list.map(p => p.id === next.id ? next : p) : [...list, next];
+    });
+    return store.get('profiles').map(publicProfile);
+  });
+  handle('profiles:remove', id => {
+    requireAdmin();
+    store.update('profiles', list => list.length > 1 ? list.filter(p => p.id !== id) : list);
+    if (store.get('activeProfileId') === id) store.set('activeProfileId', null);
+    store.update('watchlist', w => { const { [id]: _gone, ...rest } = w; return rest; });
+    return store.get('profiles').map(publicProfile);
+  });
+  handle('parental:get', () => { const { adminPinHash, ...rest } = store.get('parental'); return { ...rest, hasAdminPin: Boolean(adminPinHash), unlocked: !adminPinHash || Date.now() < adminUnlockedUntil, ratings: { movie: parental.MOVIE_RATINGS, tv: parental.TV_RATINGS } }; });
+  // Five wrong admin PINs in a row pause further attempts for a minute.
+  let pinFailures = 0, pinBlockedUntil = 0;
+  const checkAdminPin = pin => {
+    if (Date.now() < pinBlockedUntil) throw new Error('PIN_COOLDOWN');
+    if (!parental.verifyPin(pin, store.get('parental').adminPinHash)) {
+      if (++pinFailures >= 5) { pinFailures = 0; pinBlockedUntil = Date.now() + 60 * 1000; log.warn('Admin PIN: too many attempts'); }
+      throw new Error('BAD_PIN');
+    }
+    pinFailures = 0;
+  };
+  handle('parental:unlock', pin => {
+    checkAdminPin(pin);
+    adminUnlockedUntil = Date.now() + 10 * 60 * 1000;
+    return true;
+  });
+  // Allows one title without unlocking settings.
+  handle('parental:verify', pin => { checkAdminPin(pin); return true; });
+  handle('parental:lock', () => { adminUnlockedUntil = 0; return true; });
+  handle('parental:save', patch => {
+    requireAdmin();
+    const { adminPin, ...rest } = patch;
+    store.update('parental', p => {
+      const next = { ...p, ...rest };
+      if (adminPin === '') next.adminPinHash = null; else if (adminPin) next.adminPinHash = parental.hashPin(adminPin);
+      return next;
+    });
+    return true;
+  });
+
+  // Streaming services
+  handle('services:list', () => services.list());
+  handle('services:configure', (id, patch) => { requireAdmin(); return services.configure(id, patch); });
+  handle('services:signIn', id => services.signIn(id, win));
+  handle('services:signOut', id => services.signOut(id));
+  handle('services:launch', (id, opts) => {
+    const p = activeProfile();
+    if (p && p.blockedServices.includes(id)) throw new Error('BLOCKED_BY_PROFILE');
+    return services.launch(id, opts, win);
+  });
+
+  // Catalog
+  handle('catalog:discover', f => catalog.discover(f));
+  handle('catalog:trending', t => catalog.trending(t));
+  handle('catalog:search', q => catalog.search(q));
+  handle('catalog:details', (type, id) => catalog.details(type, id));
+  handle('catalog:genres', t => catalog.genres(t));
+  handle('catalog:ratings', items => catalog.ratings(items));
+  handle('catalog:test', () => catalog.test());
+  handle('catalog:config', () => { const c = store.get('catalog'); return { ...c, tmdbApiKey: c.tmdbApiKey ? '••••' + c.tmdbApiKey.slice(-4) : '', hasKey: Boolean(c.tmdbApiKey) }; });
+  handle('catalog:setConfig', patch => { requireAdmin(); store.update('catalog', c => ({ ...c, ...patch })); return true; });
+
+  // Local library
+  handle('library:get', () => store.get('library'));
+  handle('library:scan', () => library.scan({ onProgress: (done, total) => win && win.webContents.send('library:progress', { done, total }) }));
+  handle('library:addFolder', async () => {
+    requireAdmin();
+    const res = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+    return res.canceled ? store.get('library') : library.addFolder(res.filePaths[0]);
+  });
+  handle('library:removeFolder', f => { requireAdmin(); return library.removeFolder(f); });
+  handle('library:setMeta', (id, patch) => { requireAdmin(); return library.setItemMeta(id, patch); });
+  handle('library:setMatching', on => { requireAdmin(); store.update('library', l => ({ ...l, matchMetadata: Boolean(on) })); return true; });
+  handle('library:rematch', async () => { requireAdmin(); store.update('library', l => ({ ...l, items: l.items.map(i => ({ ...i, meta: null })) })); return library.scan(); });
+
+  // Watchlist, per profile
+  handle('watchlist:get', () => store.get('watchlist')[store.get('activeProfileId')] || []);
+  handle('watchlist:toggle', item => {
+    const pid = store.get('activeProfileId');
+    if (!pid) throw new Error('NO_PROFILE');
+    const keep = ({ id, source, type, tmdbId, title, year, poster, posterId, backdrop, service, rating, overview }) => ({ id, source, type, tmdbId, title, year, poster, posterId, backdrop, service, rating, overview, addedAt: Date.now() });
+    store.update('watchlist', all => {
+      const list = all[pid] || [];
+      const has = list.some(i => i.id === item.id);
+      return { ...all, [pid]: has ? list.filter(i => i.id !== item.id) : [keep(item), ...list] };
+    });
+    return store.get('watchlist')[pid];
+  });
+
+  // First-run setup
+  handle('setup:status', () => ({ complete: store.get('setupComplete') }));
+  handle('setup:complete', () => { store.set('setupComplete', true); return true; });
+
+  // Playback progress
+  handle('progress:get', () => store.get('progress'));
+  handle('progress:set', (key, value) => { store.update('progress', p => ({ ...p, [key]: { ...value, updatedAt: Date.now() } })); return true; });
+
+  // Settings
+  handle('settings:get', () => ({ remote: store.get('remote'), display: store.get('display'), updates: store.get('updates') }));
+  handle('settings:set', (key, value) => { requireAdmin(); if (!['remote', 'display', 'updates'].includes(key)) throw new Error('BAD_KEY'); return store.set(key, value); });
+
+  // Updates
+  handle('updates:status', () => updater.getStatus());
+  handle('updates:check', () => updater.check());
+  handle('updates:download', () => updater.download());
+  handle('updates:install', () => updater.install());
+  handle('updates:installFromFile', async () => {
+    const res = await dialog.showOpenDialog(win, { filters: [{ name: 'Installer', extensions: ['exe'] }], properties: ['openFile'] });
+    if (!res.canceled) await updater.installFromFile(res.filePaths[0]);
+    return !res.canceled;
+  });
+
+  // Window
+  handle('app:toggleFullscreen', () => { win.setFullScreen(!win.isFullScreen()); return win.isFullScreen(); });
+  handle('app:quit', () => app.quit());
+  handle('app:minimize', () => { win.setFullScreen(false); win.minimize(); return true; });
+  handle('app:openExternal', url => { openExternal(url); return true; });
+  handle('app:sleepPc', () => {
+    if (process.platform !== 'win32') throw new Error('UNSUPPORTED');
+    // Sleeps the PC (hibernates instead if Windows hibernation is turned on).
+    execFile('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0']);
+    return true;
+  });
+  handle('app:getStartup', () => app.getLoginItemSettings().openAtLogin);
+  handle('app:setStartup', on => { requireAdmin(); app.setLoginItemSettings({ openAtLogin: Boolean(on) }); return app.getLoginItemSettings().openAtLogin; });
+  handle('app:openLogs', () => shell.openPath(log.dir()));
+
+  // Keep the display awake while a local video plays (streaming sites do this themselves).
+  handle('power:keepAwake', on => {
+    if (on && awakeId === null) awakeId = powerSaveBlocker.start('prevent-display-sleep');
+    if (!on && awakeId !== null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
+    return true;
+  });
+
+  // Backup and restore (PIN hashes included, so PINs keep working after a reinstall).
+  handle('backup:export', async () => {
+    requireAdmin();
+    const res = await dialog.showSaveDialog(win, { defaultPath: `belvedere-backup-${new Date().toISOString().slice(0, 10)}.json`, filters: [{ name: 'Belvedere backup', extensions: ['json'] }] });
+    if (res.canceled) return false;
+    await fs.writeFile(res.filePath, store.exportData());
+    return res.filePath;
+  });
+  handle('backup:import', async () => {
+    requireAdmin();
+    const res = await dialog.showOpenDialog(win, { filters: [{ name: 'Belvedere backup', extensions: ['json'] }], properties: ['openFile'] });
+    if (res.canceled) return false;
+    store.importData(await fs.readFile(res.filePaths[0], 'utf8'));
+    win.reload();
+    return true;
+  });
+  handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, electron: process.versions.electron, widevine, packaged: app.isPackaged, dataDir: app.getPath('userData') }));
+}
+
+app.whenReady().then(async () => {
+  log.init();
+  // castlabs Electron ships the Widevine CDM that Netflix, Disney+, Max etc. require.
+  if (components && components.whenReady) {
+    await components.whenReady()
+      .then(() => { widevine = 'ready'; log.info('Widevine ready'); })
+      .catch(err => { widevine = 'unavailable'; log.warn(`Widevine unavailable: ${err.message}`); });
+  } else widevine = 'missing';
+  store.load();
+  library.registerProtocol();
+  library.useCatalog(catalog);
+  services.setKeyHandler(remoteAction);
+  registerIpc();
+  updater.init((ch, payload) => win && win.webContents.send(ch, payload));
+  createWindow();
+});
+
+// Media keys reach the focused window as ordinary key events, so no system-wide capture is needed
+// (a global shortcut would steal Play/Pause from other apps such as Spotify).
+app.on('before-quit', () => { store.flush(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); });
+app.on('window-all-closed', () => app.quit());

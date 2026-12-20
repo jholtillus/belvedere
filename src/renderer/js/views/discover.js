@@ -1,0 +1,88 @@
+import { h, btn } from '../core/dom.js';
+import { icon } from '../core/icons.js';
+import { api, isMock } from '../core/bridge.js';
+import { state, activeServices, isAllowed, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
+import { card } from '../components/card.js';
+import { segmented, chip, choice } from '../components/controls.js';
+import { openFilters, defaultFilters, activeCount, SORTS } from '../components/filters.js';
+import * as input from '../core/input.js';
+import * as router from '../core/router.js';
+
+let saved = null; // filters persist while the app is open
+
+function profileLimit(type) {
+  const p = state.profile; if (!p) return null;
+  const scale = type === 'tv' ? TV_RATINGS : MOVIE_RATINGS;
+  const limit = type === 'tv' ? p.maxTvRating : p.maxMovieRating;
+  return scale.indexOf(limit) === scale.length - 1 ? null : limit;
+}
+
+export async function render(el) {
+  if (!state.catalog.hasKey && !isMock) {
+    el.append(h('h1', { style: { marginBottom: 'var(--s-6)' } }, 'Discover'), h('div.empty', icon('compass'),
+      h('h3', 'Connect a catalog'),
+      h('p', 'Discover uses TMDB, whose streaming availability comes from JustWatch. Add a free API key to browse and filter titles across your services.'),
+      h('div.btn-row', btn('Open settings', { cls: 'accent', onClick: () => router.go('settings', { section: 'catalog' }) }))));
+    return;
+  }
+
+  let f = saved || { ...defaultFilters('movie'), services: activeServices().map(s => s.id) };
+  let page = 1, totalPages = 1, genres = [];
+  const results = h('div.grid', { 'data-nav-group': '' });
+  const footer = h('div', { style: { display: 'flex', justifyContent: 'center', marginTop: 'var(--s-7)' } });
+  const filterBtn = h('span');
+  const serviceBar = h('div.chip-set', { 'data-nav-group': '', style: { marginBottom: 'var(--s-6)' } });
+  const status = h('div');
+
+  const paintChrome = () => {
+    const n = activeCount(f);
+    filterBtn.replaceChildren(btn('Filters', { cls: n ? 'accent' : '', icon: icon('filter'), onClick: () => openFilters(f, genres, apply) }));
+    if (n) filterBtn.firstChild.append(h('span.count', { style: { background: 'var(--accent-ink)', color: 'var(--accent)' } }, n));
+    const available = activeServices();
+    serviceBar.replaceChildren(...available.map(s => chip(s.name, f.services.includes(s.id), on => {
+      f.services = on ? [...f.services, s.id] : f.services.filter(x => x !== s.id); apply(f);
+    }, { color: s.color })));
+  };
+
+  const load = async (reset) => {
+    if (reset) { page = 1; results.replaceChildren(); status.replaceChildren(h('div.loading', h('div.spinner'))); }
+    saved = f;
+    try {
+      const res = await api.catalog.discover({ ...f, page, certificationLte: f.certificationLte || profileLimit(f.type) });
+      totalPages = res.totalPages;
+      const tag = f.services.length === 1 ? f.services[0] : null;
+      const items = res.results.map(r => ({ ...r, service: r.service || tag })).filter(i => isAllowed(i));
+      status.replaceChildren();
+      if (reset && !items.length) status.replaceChildren(h('div.empty', icon('filter'), h('h3', 'No matches'), h('p', 'Try fewer filters or include more services.'), h('div.btn-row', btn('Reset filters', { cls: 'accent', onClick: () => apply(defaultFilters(f.type)) }))));
+      const first = items.length ? card(items[0], { onSelect: open }) : null;
+      results.append(...(first ? [first] : []), ...items.slice(1).map(i => card(i, { onSelect: open })));
+      footer.replaceChildren(page < totalPages ? btn('Load more', { onClick: () => { page++; load(false).then(() => first && first.focus()); } }) : '');
+    } catch (e) {
+      status.replaceChildren(h('div.empty', icon('info'), h('h3', 'Catalog unavailable'), h('p', String(e.message || e))));
+    }
+  };
+
+  const apply = next => { f = next; paintChrome(); load(true); };
+  const open = item => router.go('details', { item });
+  genres = await api.catalog.genres(f.type).catch(() => []);
+
+  el.append(
+    h('header.page-head',
+      h('h1', 'Discover'),
+      segmented([['movie', 'Movies'], ['tv', 'Shows']], f.type, type => {
+        saved = { ...f, type, genres: [], maxRuntime: null, certificationLte: null };
+        router.reload();
+      }),
+      h('span.spacer'),
+      choice(SORTS.filter(([v]) => f.type === 'movie' || v !== 'revenue.desc'), f.sort, sort => apply({ ...f, sort })),
+      filterBtn),
+    serviceBar, status, results, footer);
+  paintChrome();
+  await load(true);
+
+  // Remote "menu" opens filters on this screen.
+  return input.pushHandler(action => {
+    if (action === 'menu' && !document.querySelector('[data-nav-scope]')) { openFilters(f, genres, apply); return true; }
+    return false;
+  });
+}

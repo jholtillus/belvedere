@@ -1,0 +1,112 @@
+// Browser-only stand-in for the Electron bridge. Sample data, no network.
+const SERVICES = [
+  ['netflix', 'Netflix', '#E50914'], ['disney', 'Disney+', '#113CCF'], ['max', 'Max', '#002BE7'],
+  ['prime', 'Prime Video', '#00A8E1'], ['hulu', 'Hulu', '#1CE783'], ['appletv', 'Apple TV+', '#6E7378'],
+  ['peacock', 'Peacock', '#C9A100'], ['paramount', 'Paramount+', '#0064FF'], ['youtube', 'YouTube', '#FF0033']
+].map(([id, name, color], i) => ({ id, name, color, enabled: i < 4, signedIn: i < 3, detection: i % 2 ? 'manual' : 'automatic' }));
+
+const TITLES = [
+  ['The Long Meridian', 'movie', 2024, 'PG-13', 8.1, 'netflix'], ['Harbor Lights', 'tv', 2023, 'TV-14', 7.8, 'max'],
+  ['Paper Lanterns', 'movie', 2022, 'PG', 7.2, 'disney'], ['Northbound', 'tv', 2025, 'TV-MA', 8.6, 'netflix'],
+  ['Quiet Engines', 'movie', 2021, 'R', 7.4, 'prime'], ['The Orchard', 'tv', 2024, 'TV-PG', 7.0, 'disney'],
+  ['Saltwater', 'movie', 2019, 'PG-13', 6.9, 'max'], ['Glass Cities', 'tv', 2022, 'TV-14', 8.2, 'prime'],
+  ['Little Comet', 'movie', 2023, 'G', 7.6, 'disney'], ['Undertow', 'movie', 2025, 'R', 7.9, 'netflix'],
+  ['Field Notes', 'tv', 2021, 'TV-G', 7.3, 'hulu'], ['Copper Sky', 'movie', 2020, 'PG', 6.8, 'prime'],
+  ['Midnight Ferry', 'tv', 2025, 'TV-MA', 8.0, 'max'], ['Wildflower Road', 'movie', 2018, 'PG', 7.1, 'netflix']
+];
+const svc = id => SERVICES.find(s => s.id === id);
+const catalog = TITLES.map(([title, type, year, rating, score, service], i) => ({
+  id: `${type}-${1000 + i}`, tmdbId: 1000 + i, source: 'stream', type, title, year, rating, score, service,
+  overview: 'A placeholder synopsis shown in browser preview mode. Connect a TMDB key in Settings to load real titles, artwork and availability from your services.',
+  poster: null, backdrop: null, genreIds: [18]
+}));
+
+const library = {
+  folders: ['D:\\Media\\Movies', 'D:\\Media\\Shows'], lastScan: Date.now(),
+  items: [
+    { id: 'l1', source: 'local', type: 'movie', title: 'Home Movies 2019', year: 2019, rating: null, path: 'D:\\Media\\Movies\\Home Movies 2019.mp4' },
+    { id: 'l2', source: 'local', type: 'movie', title: 'Arrival', year: 2016, rating: 'PG-13', path: 'D:\\Media\\Movies\\Arrival (2016).mkv' },
+    { id: 'l3', source: 'local', type: 'movie', title: 'The Iron Giant', year: 1999, rating: 'PG', path: 'D:\\Media\\Movies\\The Iron Giant (1999).mp4' },
+    { id: 'l4', source: 'local', type: 'tv', title: 'Planet Survey', season: 1, episode: 1, rating: 'TV-G', path: 'D:\\Media\\Shows\\Planet.Survey.S01E01.mp4' },
+    { id: 'l5', source: 'local', type: 'tv', title: 'Planet Survey', season: 1, episode: 2, rating: 'TV-G', path: 'D:\\Media\\Shows\\Planet.Survey.S01E02.mp4' },
+    { id: 'l6', source: 'local', type: 'movie', title: 'Coastline', year: 2021, rating: null, path: 'D:\\Media\\Movies\\Coastline (2021).mp4' }
+  ]
+};
+
+let profiles = [
+  { id: 'p-main', name: 'Jordan', color: '#7EB0FF', kind: 'adult', maxMovieRating: 'NC-17', maxTvRating: 'TV-MA', hasPin: false, blockedServices: [], allowLocalUnrated: true },
+  { id: 'p-guest', name: 'Guest', color: '#B59CFF', kind: 'adult', maxMovieRating: 'R', maxTvRating: 'TV-14', hasPin: true, blockedServices: [], allowLocalUnrated: true },
+  { id: 'p-kids', name: 'Kids', color: '#F2B872', kind: 'kids', maxMovieRating: 'PG', maxTvRating: 'TV-Y7', hasPin: false, blockedServices: ['max'], allowLocalUnrated: false }
+];
+let active = null;
+let progress = { l2: { position: 2400, duration: 6960, updatedAt: 1 } };
+let settings = { remote: { keymap: null }, display: { startFullscreen: true, reduceMotion: false }, updates: { channel: 'latest' } };
+let setupDone = new URLSearchParams(location.search).has('setup') ? false : true;
+let watchlist = [];
+let parental = { hasAdminPin: false, unlocked: true };
+const wait = (v, ms = 120) => new Promise(r => setTimeout(() => r(structuredClone(v)), ms));
+const fail = code => { const e = new Error(code); e.code = code; return Promise.reject(e); };
+
+export function createMock() {
+  return {
+    profiles: {
+      list: () => wait(profiles), active: () => wait(active),
+      select: (id, pin) => { const p = profiles.find(x => x.id === id); if (p.hasPin && pin !== '1234') return fail('BAD_PIN'); active = p; return wait(p); },
+      save: p => { const i = profiles.findIndex(x => x.id === p.id); const next = { ...profiles[i], ...p, hasPin: p.pin ? true : p.pin === '' ? false : (profiles[i]?.hasPin || false) }; delete next.pin; if (i >= 0) profiles[i] = next; else profiles.push({ ...next, id: 'p-' + Date.now() }); return wait(profiles); },
+      remove: id => { profiles = profiles.filter(p => p.id !== id); return wait(profiles); }
+    },
+    parental: {
+      get: () => wait({ ...parental, ratings: { movie: ['G', 'PG', 'PG-13', 'R', 'NC-17'], tv: ['TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'] } }),
+      unlock: pin => pin === '1234' ? (parental.unlocked = true, wait(true)) : fail('BAD_PIN'),
+      verify: pin => pin === '1234' ? wait(true) : fail('BAD_PIN'),
+      lock: () => { parental.unlocked = !parental.hasAdminPin; return wait(true); },
+      save: p => { const { adminPin, ...rest } = p; parental = { ...parental, ...rest }; if (adminPin) parental.hasAdminPin = true; if (adminPin === '') parental.hasAdminPin = false; return wait(true); }
+    },
+    services: {
+      list: () => wait(SERVICES), configure: (id, p) => { Object.assign(svc(id), p); return wait(SERVICES); },
+      signIn: id => { Object.assign(svc(id), { signedIn: true, enabled: true }); return wait(SERVICES, 400); },
+      signOut: id => { svc(id).signedIn = false; return wait(SERVICES); },
+      launch: id => { console.info('[mock] launch', id); return wait(true); }
+    },
+    catalog: {
+      config: () => wait({ hasKey: false, tmdbApiKey: '', region: 'US', language: 'en-US' }), setConfig: () => wait(true),
+      ratings: items => wait(items.map(i => ({ ...i, rating: catalog.find(c => c.tmdbId === i.tmdbId)?.rating || null }))), test: () => fail('NETWORK'),
+      trending: () => wait(catalog.slice(0, 10)),
+      discover: f => {
+        let r = catalog.filter(c => (f.type || 'movie') === c.type);
+        if (f.services?.length) r = r.filter(c => f.services.includes(c.service));
+        if (f.minScore) r = r.filter(c => c.score >= f.minScore);
+        if (f.certificationLte) { const scale = ['G', 'PG', 'PG-13', 'R', 'NC-17']; r = r.filter(c => scale.indexOf(c.rating) <= scale.indexOf(f.certificationLte)); }
+        if (f.yearFrom) r = r.filter(c => c.year >= f.yearFrom);
+        if (f.yearTo) r = r.filter(c => c.year <= f.yearTo);
+        return wait({ page: 1, totalPages: 1, results: r });
+      },
+      search: q => wait(catalog.filter(c => c.title.toLowerCase().includes(q.toLowerCase()))),
+      details: (type, id) => { const c = catalog.find(x => x.tmdbId === Number(id)) || catalog[0]; const s = svc(c.service);
+        return wait({ ...c, runtime: c.type === 'movie' ? 118 : 52, genres: ['Drama', 'Mystery'], tagline: 'Every road leads somewhere.', seasons: c.type === 'tv' ? 2 : null,
+          offers: [{ kind: 'flatrate', label: 'Subscription', providerName: s.name, serviceId: s.id, logo: null }, { kind: 'rent', label: 'Rent', providerName: 'Prime Video', serviceId: 'prime', logo: null }, { kind: 'buy', label: 'Buy', providerName: 'Apple TV', serviceId: null, logo: null }] }); },
+      genres: () => wait([{ id: 28, name: 'Action' }, { id: 12, name: 'Adventure' }, { id: 16, name: 'Animation' }, { id: 35, name: 'Comedy' }, { id: 80, name: 'Crime' }, { id: 99, name: 'Documentary' }, { id: 18, name: 'Drama' }, { id: 10751, name: 'Family' }, { id: 14, name: 'Fantasy' }, { id: 27, name: 'Horror' }, { id: 9648, name: 'Mystery' }, { id: 10749, name: 'Romance' }, { id: 878, name: 'Science Fiction' }, { id: 53, name: 'Thriller' }])
+    },
+    library: {
+      get: () => wait(library), scan: () => wait(library, 600), addFolder: () => wait(library), removeFolder: f => { library.folders = library.folders.filter(x => x !== f); return wait(library); },
+      setMeta: (id, p) => { Object.assign(library.items.find(i => i.id === id), p); return wait(library); },
+      setMatching: on => { library.matchMetadata = on; return wait(true); }, rematch: () => wait(library), onProgress: () => () => {}
+    },
+    progress: { get: () => wait(progress), set: (k, v) => { progress[k] = { ...v, updatedAt: Date.now() }; return wait(true); } },
+    watchlist: { get: () => wait(watchlist), toggle: item => { watchlist = watchlist.some(i => i.id === item.id) ? watchlist.filter(i => i.id !== item.id) : [item, ...watchlist]; return wait(watchlist); } },
+    setup: { status: () => wait({ complete: setupDone }), complete: () => { setupDone = true; return wait(true); } },
+    power: { keepAwake: () => wait(true) },
+    backup: { export: () => wait('belvedere-backup.json'), import: () => wait(true) },
+    settings: { get: () => wait(settings), set: (k, v) => { settings[k] = v; return wait(v); } },
+    updates: {
+      status: () => wait({ state: 'idle', version: '0.1.0', lastChecked: null }),
+      check: () => wait({ state: 'available', version: '0.1.0', available: { version: '0.2.0', notes: 'Faster library scans.\nNew filter for audio language.\nFixes for remote repeat rate.' } }, 700),
+      download: () => wait({ state: 'ready', progress: 100 }, 900), install: () => wait(true), installFromFile: () => wait(false), onStatus: () => () => {}
+    },
+    app: {
+      toggleFullscreen: () => wait(true), quit: () => wait(true), minimize: () => wait(true), sleepPc: () => wait(true), openLogs: () => wait(true),
+      openExternal: url => { window.open(url, '_blank'); return wait(true); }, getStartup: () => wait(false), setStartup: on => wait(on),
+      info: () => wait({ version: '0.2.0', platform: 'win32', electron: '45.5.0', widevine: 'ready', packaged: true, dataDir: 'C:\\Users\\you\\AppData\\Roaming\\Belvedere' })
+    }
+  };
+}

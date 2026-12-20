@@ -1,0 +1,65 @@
+{
+  "name": "belvedere",
+  "productName": "Belvedere",
+  "version": "0.2.0",
+  "description": "Ten-foot home entertainment hub for Windows: streaming services, local media, parental controls and remote navigation.",
+  "main": "src/main/main.js",
+  "author": "Belvedere",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "preview": "node scripts/preview-server.js",
+    "dist": "electron-builder --win nsis",
+    "publish": "electron-builder --win nsis --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.belvedere.desktop",
+    "productName": "Belvedere",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "electronDownload": {
+      "mirror": "https://github.com/castlabs/electron-releases/releases/download/v"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Belvedere"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jholtillus",
+        "repo": "belvedere"
+      }
+    ],
+    "afterSign": "build/evs-sign.js"
+  }
+}

@@ -1,0 +1,106 @@
+'use strict';
+// Small JSON-file store kept in the user's AppData folder.
+const fs = require('fs');
+const path = require('path');
+const { app } = require('electron');
+
+const DEFAULTS = {
+  version: 1,
+  setupComplete: false,
+  activeProfileId: null,
+  profiles: [
+    { id: 'p-main', name: 'Main', color: '#6EA8FE', kind: 'adult', maxMovieRating: 'NC-17', maxTvRating: 'TV-MA', pinHash: null, blockedServices: [], allowLocalUnrated: true },
+    { id: 'p-kids', name: 'Kids', color: '#F2B872', kind: 'kids', maxMovieRating: 'PG', maxTvRating: 'TV-Y7', pinHash: null, blockedServices: [], allowLocalUnrated: false }
+  ],
+  parental: {
+    adminPinHash: null           // required to edit profiles / settings when set
+  },
+  services: {},                  // { [serviceId]: { enabled, signedInOverride } }
+  library: { folders: [], items: [], lastScan: null, matchMetadata: true },
+  progress: {},                  // { [itemKey]: { position, duration, watched, updatedAt } }
+  watchlist: {},                 // { [profileId]: [item, …] }
+  catalog: { tmdbApiKey: '', region: 'US', language: 'en-US' },
+  remote: {
+    keymap: {
+      up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
+      select: ['Enter', 'NumpadEnter', ' '],
+      back: ['Escape', 'Backspace', 'BrowserBack', 'GoBack'],
+      home: ['BrowserHome', 'Home'],
+      playPause: ['MediaPlayPause', 'k'],
+      menu: ['ContextMenu', 'm']
+    }
+  },
+  display: { startFullscreen: true, reduceMotion: false },
+  updates: { channel: 'latest', lastChecked: null }
+};
+
+let state = null;
+let file = null;
+let writeTimer = null;
+
+function deepMerge(base, extra) {
+  if (Array.isArray(base) || typeof base !== 'object' || base === null) return extra === undefined ? base : extra;
+  const out = { ...base };
+  for (const key of Object.keys(extra || {})) out[key] = deepMerge(base[key], extra[key]);
+  return out;
+}
+
+function load() {
+  file = path.join(app.getPath('userData'), 'belvedere-store.json');
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    state = deepMerge(DEFAULTS, raw);
+    // Profiles are user-owned; never merge the defaults into a saved list.
+    if (Array.isArray(raw.profiles)) state.profiles = raw.profiles;
+  } catch {
+    state = structuredClone(DEFAULTS);
+  }
+  return state;
+}
+
+function writeNow() {
+  clearTimeout(writeTimer);
+  writeTimer = null;
+  if (!state || !file) return;
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+  fs.renameSync(tmp, file);
+}
+
+function save() {
+  clearTimeout(writeTimer);
+  writeTimer = setTimeout(writeNow, 150);
+}
+
+// Called before quit so a change made in the last 150 ms is not lost.
+function flush() { if (writeTimer) writeNow(); }
+
+// Backup / restore: the whole store except PIN hashes stays portable.
+function exportData() { return JSON.stringify({ ...get(), exportedAt: new Date().toISOString() }, null, 2); }
+function importData(text) {
+  const raw = JSON.parse(text);
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.profiles)) throw new Error('NOT_A_BACKUP');
+  delete raw.exportedAt;
+  state = deepMerge(DEFAULTS, raw);
+  state.profiles = raw.profiles;
+  writeNow();
+  return state;
+}
+
+function get(key) {
+  if (!state) load();
+  return key ? state[key] : state;
+}
+
+function set(key, value) {
+  if (!state) load();
+  state[key] = value;
+  save();
+  return state[key];
+}
+
+function update(key, fn) {
+  return set(key, fn(structuredClone(get(key))));
+}
+
+module.exports = { load, get, set, update, flush, exportData, importData, DEFAULTS };

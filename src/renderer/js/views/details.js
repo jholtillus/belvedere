@@ -1,0 +1,156 @@
+import { h, btn, fmtTime, add } from '../core/dom.js';
+import { icon } from '../core/icons.js';
+import { api } from '../core/bridge.js';
+import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATINGS, refreshLibrary, refreshProgress, inWatchlist, toggleWatchlist } from '../core/state.js';
+import { artwork } from '../components/card.js';
+import { pinPrompt, toast, openOverlay } from '../core/ui.js';
+import { choice } from '../components/controls.js';
+import * as router from '../core/router.js';
+
+// "My List" toggle shared by streaming and local titles.
+function listButton(item) {
+  const b = btn(inWatchlist(item) ? 'In My List' : 'My List', { cls: 'ghost lg', icon: icon(inWatchlist(item) ? 'check' : 'plus') });
+  b.addEventListener('click', async () => {
+    const on = await toggleWatchlist(item).catch(() => null);
+    if (on === null) return toast('Could not update My List.', { error: true });
+    b.replaceChildren(icon(on ? 'check' : 'plus'), h('span', on ? 'In My List' : 'My List'));
+    toast(on ? 'Added to My List' : 'Removed from My List');
+  });
+  return b;
+}
+
+const sepLine = parts => h('div.meta-line', parts.filter(Boolean).flatMap((m, i) => i ? [h('span.sep'), typeof m === 'string' ? h('span', m) : m] : [typeof m === 'string' ? h('span', m) : m]));
+
+async function unlock() {
+  const pin = await pinPrompt({ title: 'Parental controls', message: 'Enter the admin PIN to allow this title once.', verify: async p => { try { await api.parental.verify(p); return true; } catch { return false; } } });
+  return Boolean(pin);
+}
+
+function launch(serviceId, title) {
+  api.services.launch(serviceId, { query: title }).catch(e => toast(e.code === 'BLOCKED_BY_PROFILE' ? 'This service is turned off for your profile.' : 'Could not open the service.', { error: true }));
+}
+
+function offersBlock(detail) {
+  const mine = new Set(activeServices().map(s => s.id));
+  const groups = new Map();
+  for (const o of detail.offers) { if (!groups.has(o.label)) groups.set(o.label, []); groups.get(o.label).push(o); }
+  if (!groups.size) return h('p', 'No streaming availability found in your region.');
+  return h('div.offer-groups', [...groups].map(([label, offers]) =>
+    h('div.offer-group', { 'data-nav-group': '' }, h('span', label), offers.map(o => {
+      const svc = o.serviceId && serviceById(o.serviceId);
+      const usable = svc && mine.has(svc.id);
+      const logo = o.logo ? h('img', { src: o.logo, alt: '' }) : h('span.logo', { style: { background: svc ? svc.color : 'var(--surface-4)' } }, o.providerName.slice(0, 1));
+      return usable
+        ? h('button.offer', { 'data-nav': '', type: 'button', on: { click: () => launch(svc.id, detail.title) } }, logo, o.providerName)
+        : h('span.offer.inactive', logo, o.providerName);
+    }))));
+}
+
+async function streamDetails(el, item) {
+  el.append(h('div.loading', h('div.spinner')));
+  let d;
+  try { d = await api.catalog.details(item.type, item.tmdbId); }
+  catch { d = { ...item, offers: [], genres: [] }; }
+  el.replaceChildren();
+  let allowed = isAllowed({ ...d, source: d.rating ? 'catalog' : 'stream' });
+  const primary = d.offers.find(o => o.kind === 'flatrate' && activeServices().some(s => s.id === o.serviceId)) ||
+                  d.offers.find(o => activeServices().some(s => s.id === o.serviceId));
+  const paint = () => {
+    const actions = allowed
+      ? h('div.btn-row', { 'data-nav-group': '' },
+          primary ? btn(`Watch on ${serviceById(primary.serviceId).name}`, { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => launch(primary.serviceId, d.title) }) : null,
+          listButton(item),
+          d.justWatchLink ? btn('All options', { cls: 'ghost lg', icon: icon('external'), onClick: () => api.app.openExternal(d.justWatchLink) }) : null)
+      : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } },
+          h('div.lock-note', icon('lock'), `Rated ${d.rating || 'unrated'}, which is above this profile’s limit.`),
+          h('div.btn-row', btn('Unlock with PIN', { cls: 'lg', icon: icon('unlock'), attrs: { 'data-nav-autofocus': '' }, onClick: async () => { if (await unlock()) { allowed = true; el.replaceChildren(); paint(); } } }),
+            btn('Back', { cls: 'ghost lg', icon: icon('back'), onClick: () => router.back() })));
+    add(el,
+      d.backdrop ? h('div.details-bg', { style: { backgroundImage: `url("${d.backdrop}")` } }) : null,
+      h('div.details-body',
+        artwork(d),
+        h('div.details-info',
+          h('h1', d.title),
+          d.tagline ? h('div.tagline', d.tagline) : null,
+          sepLine([d.year && String(d.year), d.rating && h('span.badge', d.rating), d.runtime && `${d.runtime} min`, d.seasons && `${d.seasons} season${d.seasons > 1 ? 's' : ''}`, d.score && `★ ${d.score}`]),
+          d.genres?.length ? h('div.meta-line', { style: { color: 'var(--text-3)' } }, d.genres.join(', ')) : null,
+          d.overview ? h('p', d.overview) : null,
+          actions,
+          allowed ? h('div.section-label', 'Where to watch') : null,
+          allowed ? offersBlock(d) : null)));
+    requestAnimationFrame(() => (el.querySelector('[data-nav-autofocus]') || el.querySelector('[data-nav]'))?.focus());
+  };
+  paint();
+}
+
+function setRating(item, onDone) {
+  const scale = item.type === 'tv' ? TV_RATINGS : MOVIE_RATINGS;
+  let value = item.rating || null;
+  const ov = openOverlay(h('div.modal',
+    h('h3', 'Set age rating'), h('p', 'Used by parental controls. Unrated files are hidden from kids profiles unless allowed.'),
+    choice([[null, 'Unrated'], ...scale.map(r => [r, r])], value, v => { value = v; }),
+    h('div.btn-row', btn('Cancel', { cls: 'ghost', onClick: () => ov.close() }),
+      btn('Save', { cls: 'accent', onClick: async () => {
+        try {
+          for (const target of item.episodes || [item]) await api.library.setMeta(target.id, { rating: value, ratingSource: 'user' });
+          await refreshLibrary(); ov.close(); onDone(value);
+        } catch (e) { toast(e.code === 'ADMIN_LOCKED' ? 'Unlock parental controls in Settings first.' : 'Could not save.', { error: true }); }
+      } }))));
+}
+
+async function markWatched(item, watched) {
+  const p = state.progress[item.id] || {};
+  await api.progress.set(item.id, { position: 0, duration: p.duration || 0, watched });
+  await refreshProgress();
+  toast(watched ? 'Marked as watched' : 'Marked as unwatched');
+}
+
+function localDetails(el, item) {
+  let allowed = isAllowed(item);
+  const prog = state.progress[item.id];
+  const meta = item.meta || (item.episodes || []).find(e => e.meta)?.meta || {};
+  const play = (target, fromStart) => router.go('player', { item: target, fromStart });
+  const paint = () => {
+    el.replaceChildren();
+    const isShow = Boolean(item.episodes);
+    const actions = !allowed
+      ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } },
+          h('div.lock-note', icon('lock'), item.rating ? `Rated ${item.rating}, above this profile’s limit.` : 'Unrated titles are hidden for this profile.'),
+          h('div.btn-row', btn('Unlock with PIN', { cls: 'lg', icon: icon('unlock'), attrs: { 'data-nav-autofocus': '' }, onClick: async () => { if (await unlock()) { allowed = true; paint(); } } })))
+      : h('div.btn-row', { 'data-nav-group': '' },
+          isShow
+            ? btn('Play first episode', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => play(item.episodes[0]) })
+            : btn(prog && prog.position > 30 ? `Resume from ${fmtTime(prog.position)}` : 'Play', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => play(item) }),
+          !isShow && prog && prog.position > 30 ? btn('Start over', { cls: 'lg', icon: icon('rewind'), onClick: () => play(item, true) }) : null,
+          listButton(item),
+          !isShow ? btn(prog?.watched ? 'Watched' : 'Mark watched', { cls: 'ghost lg', icon: icon(prog?.watched ? 'check' : 'eye'), onClick: async () => { await markWatched(item, !prog?.watched); localDetails(el, item); } }) : null,
+          btn('Age rating', { cls: 'ghost lg', icon: icon('shield'), onClick: () => setRating(item, r => { item.rating = r; paint(); }) }));
+    add(el, meta.backdrop ? h('div.details-bg', { style: { backgroundImage: `url("${meta.backdrop}")` } }) : null);
+    add(el, h('div.details-body',
+      artwork(item),
+      h('div.details-info',
+        h('h1', item.title),
+        sepLine([(item.year || meta.year) && String(item.year || meta.year), h('span.badge', item.rating || 'Unrated'), isShow ? item.sub : 'Local file', meta.score && `★ ${meta.score}`]),
+        meta.genres?.length ? h('div.meta-line', { style: { color: 'var(--text-3)' } }, meta.genres.join(', ')) : null,
+        meta.overview ? h('p', meta.overview) : null,
+        !isShow && item.path ? h('p.file-path', item.offline ? `${item.path} (drive not connected)` : item.path) : null,
+        actions,
+        isShow && allowed ? h('div.section-label', 'Episodes') : null,
+        isShow && allowed ? h('div.episode-list', { 'data-nav-group': '' }, item.episodes.map(ep => {
+          const p = state.progress[ep.id];
+          return h('button.episode', { 'data-nav': '', type: 'button', on: { click: () => play(ep) } },
+            h('span.num', `S${ep.season} · E${ep.episode}`), h('span.t', `Episode ${ep.episode}`),
+            p && p.duration ? h('span', { style: { color: 'var(--text-3)', fontSize: 'var(--fs-sm)' } }, `${Math.round((p.position / p.duration) * 100)}%`) : null,
+            icon('play'));
+        })) : null)));
+    requestAnimationFrame(() => (el.querySelector('[data-nav-autofocus]') || el.querySelector('[data-nav]'))?.focus());
+  };
+  paint();
+}
+
+export async function render(el, { item }) {
+  el.append(h('div.details'));
+  const body = el.firstChild;
+  if (item.source === 'local') localDetails(body, item);
+  else await streamDetails(body, item);
+}

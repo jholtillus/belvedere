@@ -1,0 +1,48 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+const call = (ch, ...args) => ipcRenderer.invoke(ch, ...args).then(r => {
+  if (!r.ok) { const e = new Error(r.error); e.code = r.error; throw e; }
+  return r.data;
+});
+const on = ch => cb => { const fn = (_e, v) => cb(v); ipcRenderer.on(ch, fn); return () => ipcRenderer.removeListener(ch, fn); };
+
+contextBridge.exposeInMainWorld('belvedere', {
+  profiles: {
+    list: () => call('profiles:list'), active: () => call('profiles:active'),
+    select: (id, pin) => call('profiles:select', id, pin), save: p => call('profiles:save', p), remove: id => call('profiles:remove', id)
+  },
+  parental: {
+    get: () => call('parental:get'), unlock: pin => call('parental:unlock', pin), verify: pin => call('parental:verify', pin), lock: () => call('parental:lock'), save: p => call('parental:save', p)
+  },
+  services: {
+    list: () => call('services:list'), configure: (id, p) => call('services:configure', id, p),
+    signIn: id => call('services:signIn', id), signOut: id => call('services:signOut', id), launch: (id, o) => call('services:launch', id, o)
+  },
+  catalog: {
+    discover: f => call('catalog:discover', f), trending: t => call('catalog:trending', t), search: q => call('catalog:search', q),
+    details: (t, id) => call('catalog:details', t, id), genres: t => call('catalog:genres', t),
+    config: () => call('catalog:config'), setConfig: p => call('catalog:setConfig', p),
+    ratings: items => call('catalog:ratings', items), test: () => call('catalog:test')
+  },
+  library: {
+    get: () => call('library:get'), scan: () => call('library:scan'), addFolder: () => call('library:addFolder'),
+    removeFolder: f => call('library:removeFolder', f), setMeta: (id, p) => call('library:setMeta', id, p),
+    setMatching: on => call('library:setMatching', on), rematch: () => call('library:rematch'), onProgress: on('library:progress')
+  },
+  progress: { get: () => call('progress:get'), set: (k, v) => call('progress:set', k, v) },
+  watchlist: { get: () => call('watchlist:get'), toggle: item => call('watchlist:toggle', item) },
+  setup: { status: () => call('setup:status'), complete: () => call('setup:complete') },
+  power: { keepAwake: on => call('power:keepAwake', on) },
+  backup: { export: () => call('backup:export'), import: () => call('backup:import') },
+  settings: { get: () => call('settings:get'), set: (k, v) => call('settings:set', k, v) },
+  updates: {
+    status: () => call('updates:status'), check: () => call('updates:check'), download: () => call('updates:download'),
+    install: () => call('updates:install'), installFromFile: () => call('updates:installFromFile'), onStatus: on('updates:status')
+  },
+  app: {
+    toggleFullscreen: () => call('app:toggleFullscreen'), quit: () => call('app:quit'), info: () => call('app:info'),
+    minimize: () => call('app:minimize'), openExternal: url => call('app:openExternal', url), sleepPc: () => call('app:sleepPc'),
+    getStartup: () => call('app:getStartup'), setStartup: on => call('app:setStartup', on), openLogs: () => call('app:openLogs')
+  }
+});

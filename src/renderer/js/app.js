@@ -1,0 +1,101 @@
+import { h, btn } from './core/dom.js';
+import { openOverlay, confirm, toast } from './core/ui.js';
+import { icon } from './core/icons.js';
+import { api } from './core/bridge.js';
+import { state, boot, refreshWatchlist } from './core/state.js';
+import * as router from './core/router.js';
+import * as input from './core/input.js';
+import * as focus from './core/focus.js';
+import { avatar } from './views/profiles.js';
+
+import * as profiles from './views/profiles.js';
+import * as home from './views/home.js';
+import * as discover from './views/discover.js';
+import * as library from './views/library.js';
+import * as services from './views/services.js';
+import * as search from './views/search.js';
+import * as details from './views/details.js';
+import * as player from './views/player.js';
+import * as settings from './views/settings.js';
+import * as setup from './views/setup.js';
+
+const NAV = [['home', 'Home', 'home'], ['discover', 'Discover', 'compass'], ['library', 'Library', 'library'], ['services', 'Services', 'tv'], ['search', 'Search', 'search']];
+
+// Power menu: everything a remote-only user needs to leave the couch-mode app.
+async function powerMenu() {
+  const info = await api.app.info().catch(() => ({}));
+  const item = (label, ic, fn, cls = '') => btn(label, { cls: `power-item ${cls}`, icon: icon(ic), onClick: () => { ov.close(); fn(); } });
+  const ov = openOverlay(h('div.modal.power-menu',
+    h('h3', 'Power'),
+    h('div.power-list', { 'data-nav-group': '' },
+      item('Switch profile', 'users', () => router.go('profiles', {}, { root: true })),
+      item('Minimize to desktop', 'minimize', () => api.app.minimize()),
+      info.platform === 'win32' ? item('Sleep this PC', 'moon', async () => { if (await confirm({ title: 'Put the PC to sleep?', message: 'Wake it with the power button, keyboard or mouse.', okLabel: 'Sleep' })) api.app.sleepPc().catch(() => toast('Sleep is not available on this PC.', { error: true })); }) : null,
+      item('Quit Belvedere', 'power', () => api.app.quit(), 'danger'))));
+}
+
+function topbar() {
+  const clock = h('span.clock');
+  const tick = () => { clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+  tick(); setInterval(tick, 15000);
+  const profileSlot = h('span');
+  const offline = h('span.badge.offline', { hidden: navigator.onLine }, icon('wifiOff'), 'Offline');
+  window.addEventListener('online', () => { offline.hidden = true; toast('Back online'); });
+  window.addEventListener('offline', () => { offline.hidden = false; toast('No internet connection. Your library still plays.', { error: true }); });
+  const paintProfile = () => profileSlot.replaceChildren(state.profile
+    ? h('button', { 'data-nav': '', type: 'button', 'aria-label': `Profile: ${state.profile.name}. Switch profile`, style: { borderRadius: '50%' }, on: { click: () => router.go('profiles', {}, { root: true }) } }, avatar(state.profile))
+    : '');
+  document.addEventListener('profile-changed', paintProfile);
+  paintProfile();
+
+  const items = NAV.map(([id, label, ic]) => h('button.nav-item', { 'data-nav': '', type: 'button', 'data-route': id, on: { click: () => router.go(id, {}, { root: true }) } }, icon(ic), label));
+  router.onChange(route => {
+    const top = { details: null, player: null }[route.name] === null ? null : route.name;
+    for (const b of items) b.classList.toggle('is-active', b.dataset.route === top);
+  });
+  return h('header.topbar', { 'data-nav-group': '' },
+    h('div.brand', h('span.brand-mark'), 'Belvedere'),
+    h('nav.nav', items),
+    h('div.topbar-end', offline, clock,
+      h('button.btn.icon.ghost', { 'data-nav': '', type: 'button', 'aria-label': 'Settings', 'data-route': 'settings', on: { click: () => router.go('settings', {}, { root: true }) } }, icon('settings')),
+      h('button.btn.icon.ghost', { 'data-nav': '', type: 'button', 'aria-label': 'Power', on: { click: powerMenu } }, icon('power')),
+      profileSlot));
+}
+
+async function start() {
+  const settingsData = await api.settings.get();
+  input.setKeymap(settingsData.remote.keymap);
+  document.documentElement.classList.toggle('reduce-motion', Boolean(settingsData.display.reduceMotion));
+  await boot();
+
+  const viewEl = h('main.view');
+  const app = h('div.app', topbar(), viewEl);
+  document.body.replaceChildren(app);
+  router.init(viewEl);
+  for (const [name, view] of Object.entries({ profiles, home, discover, library, services, search, details, player, settings, setup })) router.register(name, view);
+  router.onChange((route, view) => app.classList.toggle('no-chrome', view.chrome === false || (route.name === 'settings' && !state.profile)));
+
+  // Base remote handler: Back walks the stack, Home returns to the home screen,
+  // Up from the top of a page lands on the top bar.
+  input.pushHandler(action => {
+    if (action === 'back') {
+      if (router.back()) return true;
+      const route = router.currentRoute();
+      if (route && route.name !== 'home' && state.profile) { router.go('home', {}, { root: true }); return true; }
+      return false;
+    }
+    if (action === 'home' && state.profile) { router.go('home', {}, { root: true }); return true; }
+    if (action === 'up' && !focus.current()) { focus.focusFirst(); return true; }
+    return false;
+  });
+
+  const setupStatus = await api.setup.status().catch(() => ({ complete: true }));
+  if (!setupStatus.complete) { router.go('setup', {}, { root: true }); return; }
+
+  state.profile = await api.profiles.active();
+  const list = await api.profiles.list();
+  if (state.profile && list.length === 1) { await refreshWatchlist(); document.dispatchEvent(new CustomEvent('profile-changed')); router.go('home', {}, { root: true }); }
+  else router.go('profiles', {}, { root: true });
+}
+
+start();

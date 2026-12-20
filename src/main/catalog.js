@@ -1,0 +1,142 @@
+'use strict';
+// Catalog metadata from TMDB. Its watch-provider data is supplied by JustWatch,
+// which gives the same "where to watch" and filter dimensions JustWatch offers.
+const store = require('./store');
+const services = require('./services');
+
+const API = 'https://api.themoviedb.org/3';
+const IMG = 'https://image.tmdb.org/t/p/';
+const cache = new Map();
+
+function cfg() { return store.get('catalog'); }
+
+async function tmdb(pathname, params = {}) {
+  const { tmdbApiKey, language } = cfg();
+  if (!tmdbApiKey) { const e = new Error('TMDB_KEY_MISSING'); e.code = 'TMDB_KEY_MISSING'; throw e; }
+  const url = new URL(API + pathname);
+  const isBearer = tmdbApiKey.length > 40; // v4 read token vs v3 key
+  if (!isBearer) url.searchParams.set('api_key', tmdbApiKey);
+  url.searchParams.set('language', language);
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v);
+  const key = url.toString();
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data;
+  const res = await fetch(url, { headers: isBearer ? { Authorization: `Bearer ${tmdbApiKey}` } : {} });
+  if (!res.ok) throw new Error(`TMDB ${res.status}`);
+  const data = await res.json();
+  cache.set(key, { at: Date.now(), data });
+  return data;
+}
+
+function normalize(r, type) {
+  const t = r.media_type || type;
+  return {
+    id: `${t}-${r.id}`, tmdbId: r.id, source: 'stream', type: t,
+    title: r.title || r.name,
+    year: Number((r.release_date || r.first_air_date || '').slice(0, 4)) || null,
+    overview: r.overview,
+    score: r.vote_average ? Math.round(r.vote_average * 10) / 10 : null,
+    poster: r.poster_path ? IMG + 'w342' + r.poster_path : null,
+    backdrop: r.backdrop_path ? IMG + 'w1280' + r.backdrop_path : null,
+    genreIds: r.genre_ids || (r.genres || []).map(g => g.id)
+  };
+}
+
+const MONETIZATION = { subscription: 'flatrate', free: 'free', ads: 'ads', rent: 'rent', buy: 'buy' };
+
+// filters: { type, services[], genres[], yearFrom, yearTo, minScore, maxRuntime, monetization[], sort, certificationLte, page }
+async function discover(filters = {}) {
+  const { region } = cfg();
+  const type = filters.type === 'tv' ? 'tv' : 'movie';
+  const providerIds = services.SERVICES.filter(s => (filters.services || []).includes(s.id)).flatMap(s => s.tmdbProviderIds);
+  const dateKey = type === 'movie' ? 'primary_release_date' : 'first_air_date';
+  const params = {
+    page: filters.page || 1,
+    sort_by: type === 'tv' ? ({ 'primary_release_date.desc': 'first_air_date.desc', 'revenue.desc': 'popularity.desc' }[filters.sort] || filters.sort || 'popularity.desc') : (filters.sort || 'popularity.desc'),
+    watch_region: region,
+    with_watch_providers: providerIds.join('|'),
+    with_watch_monetization_types: (filters.monetization || []).map(m => MONETIZATION[m]).filter(Boolean).join('|'),
+    with_genres: (filters.genres || []).join('|'),
+    [`${dateKey}.gte`]: filters.yearFrom ? `${filters.yearFrom}-01-01` : undefined,
+    [`${dateKey}.lte`]: filters.yearTo ? `${filters.yearTo}-12-31` : undefined,
+    'vote_average.gte': filters.minScore || undefined,
+    'vote_count.gte': filters.minScore || filters.sort === 'vote_average.desc' ? 100 : undefined,
+    'with_runtime.lte': filters.maxRuntime || undefined
+  };
+  if (filters.certificationLte) {
+    if (type === 'movie') { params.certification_country = 'US'; params['certification.lte'] = filters.certificationLte; }
+    else params.with_genres = [params.with_genres, '10762|10751'].filter(Boolean).join(','); // TV: kids & family only
+  }
+  const data = await tmdb(`/discover/${type}`, params);
+  return { page: data.page, totalPages: data.total_pages, results: data.results.map(r => normalize(r, type)) };
+}
+
+async function trending(type = 'all') {
+  const data = await tmdb(`/trending/${type}/week`);
+  return data.results.filter(r => r.media_type !== 'person').map(r => normalize(r));
+}
+
+async function search(query) {
+  const data = await tmdb('/search/multi', { query, include_adult: false });
+  return data.results.filter(r => r.media_type !== 'person').map(r => normalize(r));
+}
+
+async function details(type, tmdbId) {
+  const { region } = cfg();
+  const append = type === 'movie' ? 'release_dates,watch/providers' : 'content_ratings,watch/providers';
+  const d = await tmdb(`/${type}/${tmdbId}`, { append_to_response: append });
+  let rating = null;
+  if (type === 'movie') {
+    const us = (d.release_dates?.results || []).find(r => r.iso_3166_1 === 'US');
+    rating = us?.release_dates.map(x => x.certification).find(Boolean) || null;
+  } else {
+    rating = (d.content_ratings?.results || []).find(r => r.iso_3166_1 === 'US')?.rating || null;
+  }
+  const wp = d['watch/providers']?.results?.[region] || {};
+  const byProvider = id => services.SERVICES.find(s => s.tmdbProviderIds.includes(id));
+  const offers = [];
+  for (const [kind, label] of [['flatrate', 'Subscription'], ['free', 'Free'], ['ads', 'With ads'], ['rent', 'Rent'], ['buy', 'Buy']]) {
+    for (const p of wp[kind] || []) {
+      const svc = byProvider(p.provider_id);
+      offers.push({ kind, label, providerId: p.provider_id, providerName: p.provider_name, logo: p.logo_path ? IMG + 'w92' + p.logo_path : null, serviceId: svc?.id || null });
+    }
+  }
+  return {
+    ...normalize(d, type), rating,
+    runtime: d.runtime || d.episode_run_time?.[0] || null,
+    genres: (d.genres || []).map(g => g.name),
+    tagline: d.tagline || '',
+    seasons: d.number_of_seasons || null,
+    offers, justWatchLink: wp.link || null
+  };
+}
+
+async function genres(type) {
+  const data = await tmdb(`/genre/${type === 'tv' ? 'tv' : 'movie'}/list`);
+  return data.genres;
+}
+
+// Best-effort match for local files: artwork, overview and the US age rating.
+async function matchLocal(item) {
+  const type = item.type === 'tv' ? 'tv' : 'movie';
+  const data = await tmdb(`/search/${type}`, { query: item.title, year: type === 'movie' ? item.year : undefined, include_adult: false });
+  const r = data.results[0];
+  if (!r) return null;
+  const d = await details(type, r.id).catch(() => null);
+  const base = d || normalize(r, type);
+  return { tmdbId: base.tmdbId, poster: base.poster, backdrop: base.backdrop, overview: base.overview, genres: base.genres || [], score: base.score, rating: d ? d.rating : null, year: base.year };
+}
+
+function hasKey() { return Boolean(cfg().tmdbApiKey); }
+
+// Ratings for a list of catalog items (used to filter search for restricted profiles).
+async function ratings(items) {
+  return Promise.all(items.map(i => details(i.type, i.tmdbId).then(d => ({ ...i, rating: d.rating })).catch(() => ({ ...i, rating: null }))));
+}
+
+async function test() {
+  await tmdb('/configuration');
+  return true;
+}
+
+module.exports = { discover, trending, search, details, genres, matchLocal, hasKey, ratings, test };

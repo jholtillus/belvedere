@@ -1,0 +1,57 @@
+// JustWatch-style filter drawer: services, price type, genres, year, score, runtime, age rating.
+import { h, btn } from '../core/dom.js';
+import { icon } from '../core/icons.js';
+import { openOverlay } from '../core/ui.js';
+import { chip, choice, stepper } from './controls.js';
+import { state, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
+
+const THIS_YEAR = new Date().getFullYear();
+const YEARS = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2015, 2020, ...Array.from({ length: Math.max(0, THIS_YEAR - 2020) }, (_, i) => 2021 + i)];
+export const PRICE = [['subscription', 'Subscription'], ['free', 'Free'], ['ads', 'With ads'], ['rent', 'Rent'], ['buy', 'Buy']];
+export const SORTS = [['popularity.desc', 'Popular'], ['vote_average.desc', 'Top rated'], ['primary_release_date.desc', 'Newest'], ['revenue.desc', 'Box office']];
+
+export function defaultFilters(type = 'movie') {
+  return { type, services: [], monetization: ['subscription'], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: null, sort: 'popularity.desc' };
+}
+
+export function activeCount(f) {
+  return (f.genres.length ? 1 : 0) + (f.yearFrom || f.yearTo ? 1 : 0) + (f.minScore ? 1 : 0) + (f.maxRuntime ? 1 : 0) + (f.certificationLte ? 1 : 0) + (f.monetization.join() !== 'subscription' ? 1 : 0);
+}
+
+export function openFilters(current, genres, onApply) {
+  const f = structuredClone(current);
+  const ratingScale = f.type === 'tv' ? TV_RATINGS : MOVIE_RATINGS;
+  const limit = state.profile ? (f.type === 'tv' ? state.profile.maxTvRating : state.profile.maxMovieRating) : null;
+  const allowed = limit ? ratingScale.slice(0, ratingScale.indexOf(limit) + 1) : ratingScale;
+  const toggleIn = (arr, val, on) => on ? [...new Set([...arr, val])] : arr.filter(v => v !== val);
+
+  const svcList = state.services.filter(s => !(state.profile?.blockedServices || []).includes(s.id));
+  const section = (title, ...body) => h('section.filter-section', h('h4', title), ...body);
+
+  const body = h('div.drawer-body',
+    section('Services',
+      h('div.chip-set', { 'data-nav-group': '' }, svcList.map(s => chip(s.name, f.services.includes(s.id), on => { f.services = toggleIn(f.services, s.id, on); }, { color: s.color })))),
+    section('Price',
+      h('div.chip-set', { 'data-nav-group': '' }, PRICE.map(([v, l]) => chip(l, f.monetization.includes(v), on => { f.monetization = toggleIn(f.monetization, v, on); })))),
+    section('Genres',
+      h('div.chip-set', { 'data-nav-group': '' }, genres.map(g => chip(g.name, f.genres.includes(g.id), on => { f.genres = toggleIn(f.genres, g.id, on); })))),
+    section('Release year',
+      h('div.filter-range', h('span', 'From'), stepper({ values: [null, ...YEARS], value: f.yearFrom, format: v => v || 'Any', onChange: v => { f.yearFrom = v; } })),
+      h('div.filter-range', h('span', 'To'), stepper({ values: [...YEARS, null], value: f.yearTo, format: v => v || 'Now', onChange: v => { f.yearTo = v; } }))),
+    section('Minimum score',
+      h('div.filter-range', h('span', 'TMDB score'), stepper({ values: [0, 5, 6, 6.5, 7, 7.5, 8, 8.5, 9], value: f.minScore, format: v => v ? `${v.toFixed(1)}+` : 'Any', onChange: v => { f.minScore = v; } }))),
+    f.type === 'movie' ? section('Runtime',
+      choice([[null, 'Any'], [90, 'Under 90 min'], [120, 'Under 2 hrs'], [150, 'Under 2.5 hrs']], f.maxRuntime, v => { f.maxRuntime = v; })) : null,
+    section('Age rating',
+      choice([[null, limit ? `Profile limit (${limit})` : 'Any'], ...allowed.filter(r => r !== limit).map(r => [r, `Up to ${r}`])], f.certificationLte, v => { f.certificationLte = v; }))
+  );
+
+  const ov = openOverlay(h('aside.drawer',
+    h('header.drawer-head', h('h3', 'Filters'), btn('', { cls: 'icon ghost', icon: icon('x'), onClick: () => ov.close(), attrs: { 'aria-label': 'Close' } })),
+    body,
+    h('footer.drawer-foot',
+      btn('Reset', { cls: 'ghost', onClick: () => { ov.close(); onApply(defaultFilters(f.type)); } }),
+      btn('Show results', { cls: 'accent', onClick: () => { ov.close(); onApply(f); } }))
+  ), { drawer: true });
+  body.querySelector('[data-nav]')?.setAttribute('data-nav-autofocus', '');
+}

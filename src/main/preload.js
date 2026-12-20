@@ -56,7 +56,7 @@ contextBridge.exposeInMainWorld('belvedere', {
   settings: { get: () => call('settings:get'), set: (k, v) => call('settings:set', k, v), setDevice: d => call('settings:setDevice', d) },
   updates: {
     status: () => call('updates:status'), check: () => call('updates:check'), download: () => call('updates:download'),
-    install: () => call('updates:install'), installFromFile: () => call('updates:installFromFile'), onStatus: on('updates:status')
+    install: () => call('updates:install'), updateNow: () => call('updates:updateNow'), installFromFile: () => call('updates:installFromFile'), onStatus: on('updates:status')
   },
   app: {
     toggleFullscreen: () => call('app:toggleFullscreen'), quit: () => call('app:quit'), info: () => call('app:info'),

@@ -102,3 +102,7 @@ src/renderer/
 ```
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is provided by JustWatch.
+
+### Automatic releases
+
+`.github/workflows/release.yml` builds, signs and publishes a release on GitHub's Windows machines whenever `package.json`'s version is raised on `main`. It needs the repository secrets `EVS_ACCOUNT` and `EVS_PASSWORD` (castlabs EVS). Installed copies check for updates at start and every six hours; **Settings → Updates → Update now** downloads the update and restarts into it.

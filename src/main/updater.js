@@ -1,9 +1,11 @@
 'use strict';
-// Manual, user-driven updates. Nothing downloads or installs unless the user asks.
+// User-driven updates. Belvedere looks for new versions by itself, but nothing
+// downloads or installs until "Update now" is pressed.
 const { app, shell } = require('electron');
 const store = require('./store');
 
 let autoUpdater = null;
+let installWhenReady = false;
 let send = () => {};
 let status = { state: 'idle', version: app.getVersion(), available: null, progress: 0, error: null };
 
@@ -27,7 +29,10 @@ function init(sender) {
   autoUpdater.on('update-available', info => emit({ state: 'available', available: { version: info.version, notes: stripHtml(info.releaseNotes), date: info.releaseDate } }));
   autoUpdater.on('update-not-available', () => emit({ state: 'current', available: null }));
   autoUpdater.on('download-progress', p => emit({ state: 'downloading', progress: Math.round(p.percent) }));
-  autoUpdater.on('update-downloaded', () => emit({ state: 'ready', progress: 100 }));
+  autoUpdater.on('update-downloaded', () => {
+    emit({ state: 'ready', progress: 100 });
+    if (installWhenReady) setTimeout(install, 1200); // "Update now": restart straight into the new version
+  });
   autoUpdater.on('error', err => emit({ state: 'error', error: err.message }));
 }
 
@@ -50,6 +55,27 @@ async function download() {
   return status;
 }
 
+// One press: download, then restart into the new version when it's ready.
+async function updateNow() {
+  installWhenReady = true;
+  if (status.state === 'ready') { install(); return status; }
+  if (status.state !== 'available') await check();
+  return download();
+}
+
+// Looks for a new version shortly after start and every six hours, without
+// downloading anything; the window says when one is available.
+function watch() {
+  if (!app.isPackaged || !autoUpdater) return;
+  const quiet = async () => {
+    if (['checking', 'downloading', 'ready'].includes(status.state)) return;
+    try { await autoUpdater.checkForUpdates(); store.update('updates', u => ({ ...u, lastChecked: Date.now() })); }
+    catch { /* offline: try again later */ }
+  };
+  setTimeout(quiet, 15 * 1000);
+  setInterval(quiet, 6 * 60 * 60 * 1000);
+}
+
 function install() {
   if (autoUpdater && status.state === 'ready') autoUpdater.quitAndInstall(false, true);
 }
@@ -63,4 +89,4 @@ async function installFromFile(file) {
 
 function getStatus() { return { ...status, lastChecked: store.get('updates').lastChecked }; }
 
-module.exports = { init, check, download, install, installFromFile, getStatus };
+module.exports = { init, check, download, install, updateNow, watch, installFromFile, getStatus };

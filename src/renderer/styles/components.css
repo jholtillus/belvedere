@@ -256,3 +256,7 @@
 .paid-chips[hidden] { display: none; }
 .badge.muted { color: var(--text-3); border-style: dashed; }
 .key-list .muted { color: var(--text-3); font-size: var(--fs-sm); }
+
+/* A dot on the Settings button when an update is waiting. */
+.update-ready .topbar [data-route="settings"] { position: relative; }
+.update-ready .topbar [data-route="settings"]::after { content: ''; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }

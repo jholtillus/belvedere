@@ -360,8 +360,8 @@ async function updatesSection(body) {
     box.replaceChildren(
       panel('Software update', `Installed version ${st.version}${st.lastChecked ? ` · last checked ${new Date(st.lastChecked).toLocaleString()}` : ''}`,
         h('div.list',
-          listRow(label, st.state === 'available' ? 'Updates only download and install when you choose.' : null,
-            st.state === 'available' ? btn('Download', { cls: 'accent', icon: icon('download'), onClick: async () => paint({ ...st, state: 'downloading', progress: 0 }) || paint(await api.updates.download()) }) : null,
+          listRow(label, st.state === 'available' ? 'Downloads the update, then restarts Belvedere into it.' : st.state === 'downloading' ? 'Belvedere restarts by itself when the download finishes.' : null,
+            st.state === 'available' ? btn('Update now', { cls: 'accent', icon: icon('download'), attrs: { 'data-nav-autofocus': '' }, onClick: async () => { paint({ ...st, state: 'downloading', progress: 0 }); paint(await api.updates.updateNow()); } }) : null,
             st.state === 'ready' ? btn('Restart and install', { cls: 'accent', icon: icon('power'), onClick: () => api.updates.install() }) : null,
             !['available', 'ready', 'downloading', 'checking'].includes(st.state) ? btn('Check for updates', { icon: icon('refresh'), onClick: async () => { paint({ ...st, state: 'checking' }); paint(await api.updates.check()); } }) : null)),
         st.state === 'downloading' ? h('div.progress-bar', { style: { marginTop: 'var(--s-4)' } }, h('span', { style: { width: `${st.progress || 0}%` } })) : null,

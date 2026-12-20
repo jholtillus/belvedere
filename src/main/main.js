@@ -337,6 +337,7 @@ function registerIpc() {
   handle('updates:check', () => updater.check());
   handle('updates:download', () => updater.download());
   handle('updates:install', () => updater.install());
+  handle('updates:updateNow', () => updater.updateNow());
   handle('updates:installFromFile', async () => {
     const res = await dialog.showOpenDialog(win, { filters: [{ name: 'Installer', extensions: ['exe'] }], properties: ['openFile'] });
     if (!res.canceled) await updater.installFromFile(res.filePaths[0]);
@@ -403,6 +404,7 @@ app.whenReady().then(async () => {
   registerIpc();
   updater.init((ch, payload) => win && win.webContents.send(ch, payload));
   createWindow();
+  updater.watch();
   // Load ad-reduction filters in the background so services open without waiting.
   if (Object.values(store.get('streaming').adReduction).some(Boolean)) require('./adblock').warmUp();
 });

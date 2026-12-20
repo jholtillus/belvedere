@@ -196,7 +196,10 @@ export function createMock() {
     updates: {
       status: () => wait({ state: 'idle', version: '0.1.0', lastChecked: null }),
       check: () => wait({ state: 'available', version: '0.1.0', available: { version: '0.2.0', notes: 'Faster library scans.\nNew filter for audio language.\nFixes for remote repeat rate.' } }, 700),
-      download: () => wait({ state: 'ready', progress: 100 }, 900), install: () => wait(true), installFromFile: () => wait(false), onStatus: () => () => {}
+      download: () => wait({ state: 'ready', progress: 100 }, 900), install: () => wait(true), installFromFile: () => wait(false),
+      updateNow: () => wait({ state: 'ready', version: '0.1.0', progress: 100 }, 900),
+      // The background check finds an update a moment after start.
+      onStatus: fn => { const t = setTimeout(() => fn({ state: 'available', version: '0.1.0', available: { version: '0.2.0' } }), 1500); return () => clearTimeout(t); }
     },
     app: {
       toggleFullscreen: () => wait(true), quit: () => wait(true), minimize: () => wait(true), sleepPc: () => wait(true), openLogs: () => wait(true),

@@ -15,9 +15,11 @@ exports.default = async function evsSign(context) {
   const exe = path.join(context.appOutDir, process.platform === 'win32' ? `${name}.exe` : name);
   if (!fs.existsSync(exe)) return fail(`Packaged executable not found: ${exe}`);
 
-  const pythons = process.platform === 'win32' ? ['py', 'python'] : ['python3', 'python'];
+  // EVS_PYTHON picks the interpreter (the release workflow sets it to the one it installed EVS into).
+  const pythons = process.env.EVS_PYTHON ? [process.env.EVS_PYTHON] : process.platform === 'win32' ? ['py', 'python'] : ['python3', 'python'];
+  const quiet = process.env.CI ? ['-n'] : []; // on a build server nobody can answer a prompt
   for (const py of pythons) {
-    const r = spawnSync(py, ['-m', 'castlabs_evs.vmp', 'sign', exe, `${exe}.sig`], { stdio: 'inherit' });
+    const r = spawnSync(py, ['-m', 'castlabs_evs.vmp', ...quiet, 'sign', exe, `${exe}.sig`], { stdio: 'inherit' });
     if (r.error && r.error.code === 'ENOENT') continue; // not installed under this name
     if (r.status === 9009) continue;                     // the Microsoft Store placeholder for "python"
     if (r.status === 0) return console.log(`  • EVS VMP signing complete (${path.basename(exe)}.sig)`);

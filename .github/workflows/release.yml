@@ -1,0 +1,77 @@
+# Builds, signs and publishes a Windows release whenever package.json's version
+# is raised on main. Belvedere's in-app updater then offers it (Settings → Updates).
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   EVS_ACCOUNT   castlabs EVS account name
+#   EVS_PASSWORD  castlabs EVS account password
+# They sign the player for Widevine (full picture quality on Netflix and others);
+# without them the release stops rather than shipping an unsigned player.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this version already released?
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh api "repos/${{ github.repository }}/releases/tags/v$v" > /dev/null 2>&1; then
+            echo "Version $v is already published; nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.skip == 'false'
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        if: steps.version.outputs.skip == 'false'
+        with:
+          python-version: '3.12'
+
+      - name: Sign in to castlabs EVS
+        if: steps.version.outputs.skip == 'false'
+        shell: pwsh
+        env:
+          EVS_ACCOUNT: ${{ secrets.EVS_ACCOUNT }}
+          EVS_PASSWORD: ${{ secrets.EVS_PASSWORD }}
+        run: |
+          if (-not $env:EVS_ACCOUNT -or -not $env:EVS_PASSWORD) { throw 'Add the EVS_ACCOUNT and EVS_PASSWORD repository secrets.' }
+          python -m pip install --upgrade castlabs-evs
+          python -m castlabs_evs.account -n reauth -A "$env:EVS_ACCOUNT" -P "$env:EVS_PASSWORD"
+
+      - name: Install dependencies
+        if: steps.version.outputs.skip == 'false'
+        run: npm ci
+
+      - name: Build, sign and publish
+        if: steps.version.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVS_PYTHON: python
+          REQUIRE_EVS: '1'
+        run: npm run publish

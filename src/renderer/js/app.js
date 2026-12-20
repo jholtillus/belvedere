@@ -72,6 +72,13 @@ async function start() {
   document.documentElement.classList.toggle('reduce-motion', Boolean(settingsData.display.reduceMotion));
   await boot();
 
+  // A new version found by the background check: say so once, and mark Settings.
+  let announced = null;
+  api.updates.onStatus(st => {
+    const v = st.available?.version;
+    document.body.classList.toggle('update-ready', st.state === 'available' || st.state === 'ready');
+    if (st.state === 'available' && v && v !== announced) { announced = v; toast(`Belvedere ${v} is available. Settings → Updates → Update now.`, { ms: 8000 }); }
+  });
   // Disc matching runs in the background; keep shelf labels current everywhere.
   if (api.physical.onChange) api.physical.onChange(() => refreshPhysical());
   const viewEl = h('main.view');

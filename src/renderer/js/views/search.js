@@ -49,6 +49,7 @@ export async function render(el) {
   el.append(h('div.search-layout',
     h('aside.search-side', h('label.search-box', icon('search'), field), keyboard(onKey)),
     results));
-  run();
-  requestAnimationFrame(() => el.querySelector('.osk [data-nav]')?.focus());
+  await run();
+  // Start on the keyboard, unless coming back to a result (focus already there).
+  requestAnimationFrame(() => { if (!results.contains(document.activeElement)) el.querySelector('.osk [data-nav]')?.focus(); });
 }

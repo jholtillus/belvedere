@@ -111,13 +111,13 @@ export async function render(el, params = {}) {
       const first = cards[0] || null;
       results.append(...cards);
       labelSources(items, cards, f.services);
-      footer.replaceChildren(page < totalPages ? btn('Load more', { onClick: () => { page++; load(false).then(() => first && first.focus()); } }) : '');
+      footer.replaceChildren(page < totalPages ? btn('Load more', { onClick: () => { page++; params.pages = page; load(false).then(() => first && first.focus()); } }) : '');
     } catch (e) {
       status.replaceChildren(h('div.empty', icon('info'), h('h3', 'Catalog unavailable'), h('p', String(e.message || e))));
     }
   };
 
-  const apply = next => { f = next; paintChrome(); load(true); };
+  const apply = next => { f = next; params.pages = 1; paintChrome(); load(true); };
   const open = item => router.go('details', { item });
   genres = await api.catalog.genres(f.type).catch(() => []);
 
@@ -134,6 +134,8 @@ export async function render(el, params = {}) {
     serviceBar, status, results, footer);
   paintChrome();
   await load(true);
+  // Coming back to Discover: load as many pages as were showing, so the list is where it was.
+  while (params.pages && page < params.pages && page < totalPages) { page++; await load(false); }
 
   // Remote "menu" opens filters on this screen.
   return input.pushHandler(action => {

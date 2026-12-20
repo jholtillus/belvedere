@@ -21,6 +21,8 @@ const DEFAULTS = {
   progress: {},                  // { [itemKey]: { position, duration, watched, updatedAt } }
   watchlist: {},                 // { [profileId]: [item, …] }
   history: [],                   // watch history, newest first (see history.js)
+  hidden: {},                    // { [profileId]: [item, …] } titles hidden from the home page
+  homeBoot: 0,                   // counts launches; picks which genres the home page shows
   catalog: { tmdbApiKey: '', region: 'US', language: 'en-US' },
   remote: {
     keymap: {

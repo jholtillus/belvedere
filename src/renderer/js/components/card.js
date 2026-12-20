@@ -47,11 +47,14 @@ export function card(item, { onSelect, sub } = {}) {
     ));
 }
 
-export function row(title, items, { sub, onSelect } = {}) {
+// more: optional action for a "See more" tile at the end of the row.
+export function row(title, items, { sub, onSelect, more } = {}) {
   if (!items.length) return null;
+  const tail = more ? h('button.card.card-more', { 'data-nav': '', type: 'button', 'aria-label': `See more: ${title}`, on: { click: more } },
+    h('div.card-art', h('div.card-more-body', icon('arrowRight'), h('span', 'See more')))) : null;
   return h('section.row',
     h('div.row-head', h('h3', title), sub ? h('span.sub', sub) : null),
-    h('div.row-track', { 'data-nav-group': '' }, items.map(i => card(i, { onSelect }))));
+    h('div.row-track', { 'data-nav-group': '' }, items.map(i => card(i, { onSelect })), tail));
 }
 
 export function grid(items, { onSelect } = {}) {

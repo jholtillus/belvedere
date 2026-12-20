@@ -1,7 +1,7 @@
 import { h, btn, fmtTime, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
-import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATINGS, refreshLibrary, refreshProgress, inWatchlist, toggleWatchlist } from '../core/state.js';
+import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATINGS, refreshLibrary, refreshProgress, inWatchlist, toggleWatchlist, isHidden, hideFromFeed } from '../core/state.js';
 import { artwork } from '../components/card.js';
 import { pinPrompt, toast, openOverlay } from '../core/ui.js';
 import { openService } from './services.js';
@@ -21,6 +21,17 @@ function listButton(item) {
     toast(on ? 'Added to My List' : 'Removed from My List');
   });
   return b;
+}
+
+// Takes a title off the home page for this profile; Settings → Hidden titles brings it back.
+function hideButton(item) {
+  if (isHidden(item)) return null;
+  return btn('Hide from feed', { cls: 'ghost lg', icon: icon('eyeOff'), onClick: async () => {
+    try { await hideFromFeed(item); }
+    catch { return toast('Could not hide this title.', { error: true }); }
+    toast(`${item.title} is hidden from Home. Restore it in Settings → Hidden titles.`);
+    if (!router.back()) router.go('home', {}, { root: true });
+  } });
 }
 
 // Runtime as "2h 4m", and when it would end if started now, from the PC clock.
@@ -108,6 +119,7 @@ async function streamDetails(el, item) {
       ? h('div.btn-row', { 'data-nav-group': '' },
           primary ? btn(`Watch on ${serviceById(primary.serviceId).name}`, { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => launch(primary.serviceId, d) }) : null,
           listButton(item),
+          hideButton(item),
           rentals(d).length ? btn(`Rent or buy (${rentals(d).length})`, { cls: 'ghost lg', icon: icon('menu'), onClick: () => rentalMenu(d) }) : null,
           d.justWatchLink ? btn('All options', { cls: 'ghost lg', icon: icon('external'), onClick: () => api.app.openExternal(d.justWatchLink) }) : null)
       : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } },
@@ -165,7 +177,8 @@ function localDetails(el, item) {
           !isShow && prog && prog.position > 30 ? btn('Start over', { cls: 'lg', icon: icon('rewind'), onClick: () => play(item, true) }) : null,
           listButton(item),
           !isShow ? btn(prog?.watched ? 'Watched' : 'Mark watched', { cls: 'ghost lg', icon: icon(prog?.watched ? 'check' : 'eye'), onClick: async () => { await markWatched(item, !prog?.watched); localDetails(el, item); } }) : null,
-          btn('Age rating', { cls: 'ghost lg', icon: icon('shield'), onClick: () => setRating(item, r => { item.rating = r; paint(); }) }));
+          btn('Age rating', { cls: 'ghost lg', icon: icon('shield'), onClick: () => setRating(item, r => { item.rating = r; paint(); }) }),
+          hideButton(item));
     add(el, meta.backdrop ? h('div.details-bg', { style: { backgroundImage: `url("${meta.backdrop}")` } }) : null);
     add(el, h('div.details-body',
       artwork(item),

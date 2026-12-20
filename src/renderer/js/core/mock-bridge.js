@@ -100,6 +100,14 @@ export function createMock() {
         onState: fn => { subs.add(fn); return () => subs.delete(fn); }
       };
     })(),
+    feed: (() => {
+      let hidden = [];
+      return {
+        hidden: () => wait(hidden), boot: () => wait(Number(sessionStorage.mockBoot || 0)),
+        hide: item => { hidden = [{ ...item, hiddenAt: Date.now() }, ...hidden.filter(i => i.id !== item.id)]; return wait(hidden); },
+        unhide: ids => { const d = new Set([].concat(ids)); hidden = hidden.filter(i => !d.has(i.id)); return wait(hidden); }
+      };
+    })(),
     history: (() => {
       const H = Date.now();
       let list = [
@@ -110,6 +118,7 @@ export function createMock() {
       ];
       return {
         add: () => wait(null), list: () => wait(list),
+        mine: () => wait(list.filter(e => e.profileId === 'p-main').map((e, i) => ({ ...e, tmdbId: e.tmdbId || 1000 + i }))),
         remove: ids => { const d = new Set([].concat(ids)); list = list.filter(e => !d.has(e.id)); return wait(list); },
         clear: pid => { list = pid ? list.filter(e => e.profileId !== pid) : []; return wait(list); }
       };

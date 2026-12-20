@@ -1,7 +1,7 @@
 import { h, btn } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api, isMock } from '../core/bridge.js';
-import { state, refreshLibrary, refreshServices, serviceById, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
+import { state, refreshLibrary, refreshServices, serviceById, MOVIE_RATINGS, TV_RATINGS, unhide } from '../core/state.js';
 import { toggle, choice, chip, segmented } from '../components/controls.js';
 import { toast, confirm, pinPrompt, openOverlay } from '../core/ui.js';
 import { avatar } from './profiles.js';
@@ -15,7 +15,7 @@ import { libraryEntries } from './library.js';
 const SECTIONS = [
   ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
   ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'tv'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
-  ['history', 'Watch history', 'eye'], ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
+  ['history', 'Watch history', 'eye'], ['hidden', 'Hidden titles', 'eyeOff'], ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
 ];
 // Sections only the Main profile sees.
 const MAIN_ONLY = new Set(['history']);
@@ -448,7 +448,24 @@ async function historySection(body, repaint) {
       shown.length ? btn(historyFilter === 'all' ? 'Clear all' : 'Clear this profile’s history', { cls: 'ghost', icon: icon('trash'), onClick: clearShown }) : null)));
 }
 
-const RENDER = { history: historySection, streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
+// ---------- Titles hidden from the home page (this profile) ----------
+async function hiddenSection(body, repaint) {
+  const list = await api.feed.hidden().catch(() => []);
+  const restore = async (ids, msg) => {
+    try { await unhide(ids); toast(msg); repaint(); }
+    catch (err) { toast(errMsg(err), { error: true }); }
+  };
+  const kind = i => i.source === 'local' ? 'Library' : (serviceById(i.service)?.name || (i.type === 'tv' ? 'Series' : 'Movie'));
+  body.append(panel('Hidden titles', `Titles ${state.profile ? `${state.profile.name} has` : 'this profile has'} hidden from the home page with “Hide from feed”. Restore one to show it again.`,
+    list.length
+      ? h('div.list', list.map(i => listRow(i.title, [kind(i), i.year].filter(Boolean).join(' · '),
+          btn('Restore', { cls: 'sm ghost', icon: icon('refresh'), onClick: () => restore([i.id], `${i.title} is back on Home`) }))))
+      : h('p', { style: { color: 'var(--text-3)' } }, 'Nothing hidden.'),
+    list.length > 1 ? h('div.btn-row', { style: { marginTop: 'var(--s-5)' } },
+      btn('Restore all', { cls: 'ghost', icon: icon('refresh'), onClick: () => restore(list.map(i => i.id), 'All hidden titles are back on Home') })) : null));
+}
+
+const RENDER = { hidden: hiddenSection, history: historySection, streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
 
 export async function render(el, params) {
   let section = params.section || 'profiles';

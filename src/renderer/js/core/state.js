@@ -10,7 +10,8 @@ export const state = {
   library: { folders: [], items: [] },
   progress: {},
   catalog: { hasKey: false },
-  watchlist: []
+  watchlist: [],
+  hidden: []
 };
 
 export async function refreshServices() { state.services = await api.services.list(); return state.services; }
@@ -24,7 +25,16 @@ export async function boot() {
 }
 
 // Per-profile list; reload after every profile switch.
-export async function refreshWatchlist() { state.watchlist = state.profile ? await api.watchlist.get().catch(() => []) : []; return state.watchlist; }
+export async function refreshWatchlist() {
+  [state.watchlist, state.hidden] = state.profile
+    ? await Promise.all([api.watchlist.get().catch(() => []), api.feed.hidden().catch(() => [])])
+    : [[], []];
+  return state.watchlist;
+}
+// Titles this profile hid from the home page (restored in Settings → Hidden titles).
+export function isHidden(item) { return state.hidden.some(i => i.id === item.id); }
+export async function hideFromFeed(item) { state.hidden = await api.feed.hide(item); }
+export async function unhide(ids) { state.hidden = await api.feed.unhide(ids); return state.hidden; }
 export function inWatchlist(item) { return state.watchlist.some(i => i.id === item.id); }
 export async function toggleWatchlist(item) {
   state.watchlist = await api.watchlist.toggle(item);

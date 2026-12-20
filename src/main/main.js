@@ -189,6 +189,8 @@ function registerIpc() {
   handle('history:add', entry => history.add({ ...(entry || {}), source: 'local' }, activeProfile()));
   handle('history:list', () => { requireMain(); return history.list(); });
   handle('history:remove', ids => { requireMain(); requireAdmin(); return history.remove(ids); });
+  // The active profile's own recent titles, for the home page's "Recently watched".
+  handle('history:mine', () => { const p = activeProfile(); return p ? history.list().filter(e => e.profileId === p.id).slice(0, 200) : []; });
   handle('history:clear', profileId => { requireMain(); requireAdmin(); return history.clear(typeof profileId === 'string' ? profileId : null); });
   handle('services:list', () => services.list());
   handle('services:configure', (id, patch) => { requireAdmin(); return services.configure(id, patch); });
@@ -266,6 +268,28 @@ function registerIpc() {
   handle('library:setMeta', (id, patch) => { requireAdmin(); return library.setItemMeta(id, patch); });
   handle('library:setMatching', on => { requireAdmin(); store.update('library', l => ({ ...l, matchMetadata: Boolean(on) })); return true; });
   handle('library:rematch', async () => { requireAdmin(); store.update('library', l => ({ ...l, items: l.items.map(i => ({ ...i, meta: null })) })); return library.scan(); });
+
+  // Titles hidden from the home page, per profile. Restored from Settings.
+  const HIDE_KEYS = ['id', 'source', 'type', 'tmdbId', 'title', 'year', 'poster', 'posterId', 'service'];
+  handle('feed:hidden', () => store.get('hidden')[store.get('activeProfileId')] || []);
+  handle('feed:hide', item => {
+    const pid = store.get('activeProfileId');
+    if (!pid) throw new Error('NO_PROFILE');
+    if (!item || typeof item.id !== 'string') throw new Error('BAD_ITEM');
+    const keep = Object.fromEntries(HIDE_KEYS.map(k => [k, item[k] ?? null]));
+    store.update('hidden', all => {
+      const list = (all || {})[pid] || [];
+      return { ...all, [pid]: [{ ...keep, hiddenAt: Date.now() }, ...list.filter(i => i.id !== item.id)] };
+    });
+    return store.get('hidden')[pid];
+  });
+  handle('feed:unhide', ids => {
+    const pid = store.get('activeProfileId');
+    const drop = new Set([].concat(ids || []));
+    store.update('hidden', all => ({ ...all, [pid]: ((all || {})[pid] || []).filter(i => !drop.has(i.id)) }));
+    return store.get('hidden')[pid] || [];
+  });
+  handle('home:boot', () => store.get('homeBoot') || 0);
 
   // Watchlist, per profile
   handle('watchlist:get', () => store.get('watchlist')[store.get('activeProfileId')] || []);
@@ -360,6 +384,7 @@ app.whenReady().then(async () => {
       .catch(err => { widevine = 'unavailable'; log.warn(`Widevine unavailable: ${err.message}`); });
   } else widevine = 'missing';
   store.load();
+  store.update('homeBoot', n => (Number(n) || 0) + 1); // rotates the home page's genres
   library.registerProtocol();
   library.useCatalog(catalog);
   services.setKeyHandler(remoteAction);

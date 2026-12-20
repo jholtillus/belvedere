@@ -36,7 +36,7 @@ async function labelSources(items, cards, chosen) {
   }
 }
 
-export async function render(el) {
+export async function render(el, params = {}) {
   if (!state.catalog.hasKey && !isMock) {
     el.append(h('h1', { style: { marginBottom: 'var(--s-6)' } }, 'Discover'), h('div.empty', icon('compass'),
       h('h3', 'Connect a catalog'),
@@ -52,6 +52,12 @@ export async function render(el) {
     saved = { ...saved, services: activeIds.filter(id => saved.services.includes(id) || !before.includes(id)) };
   }
   savedServices = activeIds.join();
+  // "See more" on Home opens Discover with that row's filters. Applied once, so
+  // coming back to Discover later keeps any changes made here.
+  if (params.preset) {
+    saved = { ...defaultFilters(params.preset.type), services: activeIds, ...params.preset };
+    delete params.preset;
+  }
   let f = saved || { ...defaultFilters('movie'), services: activeIds };
   let page = 1, totalPages = 1, genres = [];
   const results = h('div.grid', { 'data-nav-group': '' });

@@ -1,6 +1,7 @@
-// Runs after `electron-builder --publish always` (see `npm run publish`).
-// electron-builder uploads the installer, its blockmap and latest.yml to a
-// draft release. This checks that all three arrived, then publishes the draft,
+// Runs before (--prepare) and after `electron-builder --publish always` (see `npm run publish`).
+// --prepare creates the draft release; electron-builder uploads the installer,
+// its blockmap and latest.yml into it. Afterwards this checks that all three
+// arrived, then publishes the draft,
 // which creates the version tag at the commit the installer was built from.
 // Publishing in one step avoids GitHub refusing uploads to a release whose tag
 // is still being created.
@@ -16,14 +17,33 @@ const api = (path, opts = {}) => fetch(`https://api.github.com/repos/${owner}/${
   headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'belvedere-release', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) }
 });
 
+async function releasesFor() {
+  const res = await api('/releases?per_page=50');
+  if (!res.ok) throw new Error(`Could not list releases (HTTP ${res.status}).`);
+  return (await res.json()).filter(r => r.tag_name === tag);
+}
+
+// --prepare (before the build): create the one draft that every upload goes
+// into. Without it, electron-builder uploads its files at the same moment and
+// each can create a draft of its own, splitting the release in two.
+async function prepare() {
+  const existing = await releasesFor();
+  if (existing.some(r => !r.draft)) throw new Error(`${tag} is already published. Raise "version" in package.json for a new release.`);
+  if (existing.length > 1) throw new Error(`There are ${existing.length} draft releases for ${tag}. Delete them on GitHub (Releases page) and run npm run publish again.`);
+  if (existing.length === 1) { console.log(`Using the existing draft release for ${tag}.`); return; }
+  const res = await api('/releases', { method: 'POST', body: JSON.stringify({ tag_name: tag, name: version, draft: true, target_commitish: 'main' }) });
+  if (!res.ok) throw new Error(`Could not create the draft release (HTTP ${res.status}): ${await res.text()}`);
+  console.log(`Created draft release ${tag}.`);
+}
+
 async function main() {
   if (!token) throw new Error('GH_TOKEN is not set.');
-  const res = await api('/releases?per_page=30');
-  if (!res.ok) throw new Error(`Could not list releases (HTTP ${res.status}).`);
-  const releases = await res.json();
-  const release = releases.find(r => r.tag_name === tag || r.name === version || r.name === tag);
-  if (!release) throw new Error(`No release for ${tag} was found. Did the build's upload step run?`);
-  if (!release.draft) { console.log(`Release ${tag} is already published.`); return; }
+  if (process.argv.includes('--prepare')) return prepare();
+  const releases = await releasesFor();
+  if (releases.some(r => !r.draft)) { console.log(`Release ${tag} is already published.`); return; }
+  if (releases.length > 1) throw new Error(`The files were split across ${releases.length} draft releases for ${tag}. Delete them on GitHub (Releases page) and run npm run publish again.`);
+  const release = releases[0];
+  if (!release) throw new Error(`No draft release for ${tag} was found. Did the build's upload step run?`);
 
   const names = release.assets.map(a => a.name);
   const needed = [/\.exe$/i, /\.exe\.blockmap$/i, /^latest\.yml$/i];

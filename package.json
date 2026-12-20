@@ -12,7 +12,7 @@
     "dev": "electron . --dev",
     "preview": "node scripts/preview-server.js",
     "dist": "node scripts/fetch-wireproxy.js --required && electron-builder --win nsis",
-    "publish": "node scripts/fetch-wireproxy.js --required && electron-builder --win nsis --publish always && node scripts/publish-release.js",
+    "publish": "node scripts/fetch-wireproxy.js --required && node scripts/publish-release.js --prepare && electron-builder --win nsis --publish always && node scripts/publish-release.js",
     "postinstall": "node scripts/fetch-wireproxy.js",
     "sign:dev": "node scripts/sign-dev.js"
   },

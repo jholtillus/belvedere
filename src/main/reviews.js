@@ -150,7 +150,7 @@ const cleanBounds = b => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.
 function createView() {
   const ses = reviewSession();
   view = new WebContentsView({ webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true, preload: services.PRELOAD } });
-  view.setBackgroundColor('#181512');
+  view.setBackgroundColor('#171E2A');
   const wc = view.webContents;
   wc.setWindowOpenHandler(({ url }) => { if (safeUrl(url)) wc.loadURL(url); return { action: 'deny' }; });
   wc.on('will-navigate', (e, url) => { if (!safeUrl(url)) e.preventDefault(); });

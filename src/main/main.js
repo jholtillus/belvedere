@@ -60,7 +60,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 1100, minHeight: 680,
     fullscreen: startFullscreen && !isDev,
-    backgroundColor: '#110F0C', autoHideMenuBar: true, show: false,
+    backgroundColor: '#0B0F15', autoHideMenuBar: true, show: false,
     title: 'Belvedere',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   });

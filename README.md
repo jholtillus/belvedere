@@ -61,7 +61,7 @@ npm run dist       # build the Windows installer into dist/
 
 ## Design
 
-The interface takes its cue from the Giunti Odeon cinema in Florence: dark stone surfaces, brass and gilt accents, warm ivory text, a serif display face ([Fraunces](https://github.com/undercasetype/Fraunces)) and Deco small capitals ([Marcellus SC](https://fonts.google.com/specimen/Marcellus+SC)) alongside Inter for body text. All three fonts are bundled under the SIL Open Font License (see `src/renderer/fonts`).
+The interface takes its cue from the Giunti Odeon cinema in Florence, arranged so that cool recedes and warm advances: backgrounds and surfaces are a cool blue-slate, while everything in front (text, brass and gilt accents, focus and primary buttons) is warm. Type pairs a serif display face ([Fraunces](https://github.com/undercasetype/Fraunces)) with Deco small capitals ([Marcellus SC](https://fonts.google.com/specimen/Marcellus+SC)) alongside Inter for body text. All three fonts are bundled under the SIL Open Font License (see `src/renderer/fonts`).
 
 ## Project layout
 

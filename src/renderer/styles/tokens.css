@@ -26,16 +26,17 @@
 }
 
 :root {
-  /* Palette drawn from the Giunti Odeon, Florence: dark stone, brass lanterns,
-     gilt lettering, warm ivory marquee letters and red poster cases. */
-  --bg: #110f0c;
-  --surface-1: #181512;
-  --surface-2: #1f1b17;
-  --surface-3: #29241e;
-  --surface-4: #352e26;
-  --scrim: rgba(10, 8, 6, 0.76);
-  --hairline: rgba(240, 226, 200, 0.075);
-  --hairline-strong: rgba(240, 226, 200, 0.13);
+  /* Cool recedes, warm advances. Backgrounds and surfaces are a cool blue-slate
+     scale; everything in front (text, brass and gilt accents, focus, primary
+     buttons) is warm, drawn from the Giunti Odeon's lanterns and lettering. */
+  --bg: #0b0f15;
+  --surface-1: #111721;
+  --surface-2: #171e2a;
+  --surface-3: #1f2735;
+  --surface-4: #293242;
+  --scrim: rgba(6, 9, 14, 0.76);
+  --hairline: rgba(190, 210, 240, 0.07);
+  --hairline-strong: rgba(190, 210, 240, 0.12);
   --gilt-line: rgba(214, 181, 122, 0.28);
 
   /* Text: warm ivory, never pure white */

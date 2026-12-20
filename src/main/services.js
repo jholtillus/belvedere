@@ -102,7 +102,7 @@ function setAdReduction(id, on) {
 function openWindow(id, url, { fullscreen, parent }) {
   const partition = `persist:svc-${id}`;
   const webPreferences = { partition, contextIsolation: true, sandbox: true, plugins: true, preload: PRELOAD };
-  const win = new BrowserWindow({ parent, fullscreen, backgroundColor: '#110F0C', autoHideMenuBar: true, show: false, webPreferences });
+  const win = new BrowserWindow({ parent, fullscreen, backgroundColor: '#0B0F15', autoHideMenuBar: true, show: false, webPreferences });
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !keyHandler) return;
     // Backspace and printable keys belong to the site (search boxes, sign-in forms).

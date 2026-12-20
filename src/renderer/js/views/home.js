@@ -11,7 +11,7 @@ const open = item => router.go('details', { item });
 function hero(item) {
   const bg = item.backdrop
     ? { backgroundImage: `url("${item.backdrop}")` }
-    : { background: `radial-gradient(120% 120% at 80% 10%, hsl(${hueFor(item.title)} 35% 26%), var(--bg) 70%)` };
+    : { background: `radial-gradient(120% 120% at 80% 10%, hsl(${200 + (hueFor(item.title) % 30)} 32% 24%), var(--bg) 70%)` };
   const meta = [item.year, item.type === 'tv' ? 'Series' : 'Movie', item.score ? `★ ${item.score}` : null].filter(Boolean);
   return h('section.hero', { 'data-scroll-top': '' },
     h('div.hero-bg', { style: bg }),

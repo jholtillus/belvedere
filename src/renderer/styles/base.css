@@ -13,7 +13,7 @@ html {
 body {
   margin: 0; height: 100vh; overflow: hidden; user-select: none;
   /* A low lantern glow from above, as on the façade at dusk. */
-  background: radial-gradient(ellipse 70% 45% at 50% -8%, rgba(201, 150, 63, 0.075), transparent 70%), var(--bg);
+  background: radial-gradient(ellipse 70% 45% at 50% -8%, rgba(70, 105, 160, 0.10), transparent 70%), var(--bg);
 }
 body.using-remote, body.using-remote * { cursor: none !important; }
 

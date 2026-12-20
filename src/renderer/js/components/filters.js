@@ -16,8 +16,18 @@ export const PRICE = [['subscription', 'Subscription'], ['free', 'Free'], ['ads'
 export const PAID = [['rent', 'Rent'], ['buy', 'Buy']];
 export const SORTS = [['popularity.desc', 'Popular'], ['vote_average.desc', 'Top rated'], ['primary_release_date.desc', 'Newest'], ['revenue.desc', 'Box office']];
 
+// Discover starts family-friendly: movies up to PG-13 and shows up to TV-14,
+// until "Any" is chosen under Age rating. A profile with a stricter limit keeps it.
+const FAMILY_CAP = { movie: 'PG-13', tv: 'TV-14' };
+export function familyCap(type) {
+  const scale = type === 'tv' ? TV_RATINGS : MOVIE_RATINGS;
+  const cap = FAMILY_CAP[type === 'tv' ? 'tv' : 'movie'];
+  const limit = state.profile ? (type === 'tv' ? state.profile.maxTvRating : state.profile.maxMovieRating) : null;
+  return limit && scale.indexOf(limit) >= 0 && scale.indexOf(limit) <= scale.indexOf(cap) ? null : cap;
+}
+
 export function defaultFilters(type = 'movie') {
-  return { type, services: [], monetization: [...INCLUDED], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: null, sort: 'popularity.desc' };
+  return { type, services: [], monetization: [...INCLUDED], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: familyCap(type), sort: 'popularity.desc' };
 }
 
 export function activeCount(f) {
@@ -60,7 +70,7 @@ export function openFilters(current, genres, onApply) {
     f.type === 'movie' ? section('Runtime',
       choice([[null, 'Any'], [90, 'Under 90 min'], [120, 'Under 2 hrs'], [150, 'Under 2.5 hrs']], f.maxRuntime, v => { f.maxRuntime = v; })) : null,
     section('Age rating',
-      choice([[null, limit ? `Profile limit (${limit})` : 'Any'], ...allowed.filter(r => r !== limit).map(r => [r, `Up to ${r}`])], f.certificationLte, v => { f.certificationLte = v; }))
+      choice([[null, limit && limit !== ratingScale[ratingScale.length - 1] ? `Profile limit (${limit})` : 'Any'], ...allowed.filter(r => r !== limit).map(r => [r, `Up to ${r}`])], f.certificationLte, v => { f.certificationLte = v; }))
   );
 
   const ov = openOverlay(h('aside.drawer',

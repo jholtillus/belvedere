@@ -3,6 +3,7 @@
 // which gives the same "where to watch" and filter dimensions JustWatch offers.
 const store = require('./store');
 const services = require('./services');
+const parental = require('./parental');
 
 const API = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p/';
@@ -64,11 +65,23 @@ async function discover(filters = {}) {
     'with_runtime.lte': filters.maxRuntime || undefined
   };
   if (filters.certificationLte) {
-    if (type === 'movie') { params.certification_country = 'US'; params['certification.lte'] = filters.certificationLte; }
-    else params.with_genres = [params.with_genres, '10762|10751'].filter(Boolean).join(','); // TV: kids & family only
+    // US ratings for both: TMDB orders TV ratings TV-Y < TV-Y7 < TV-G < TV-PG < TV-14 < TV-MA.
+    params.certification_country = 'US';
+    params['certification.lte'] = filters.certificationLte;
   }
-  const data = await tmdb(`/discover/${type}`, params);
-  return { page: data.page, totalPages: data.total_pages, results: data.results.map(r => normalize(r, type)) };
+  let data = await tmdb(`/discover/${type}`, params);
+  let results = data.results.map(r => normalize(r, type));
+  // TMDB's rating filter is dependable for movies only, so a TV cap is also
+  // checked against each show's US rating. Unrated shows are left out. If a
+  // whole page drops out, read on (up to two more pages) so it isn't empty.
+  if (type === 'tv' && filters.certificationLte) {
+    results = await capTv(results, filters.certificationLte);
+    for (let extra = 0; !results.length && extra < 2 && data.page < data.total_pages; extra++) {
+      data = await tmdb(`/discover/${type}`, { ...params, page: data.page + 1 });
+      results = await capTv(data.results.map(r => normalize(r, type)), filters.certificationLte);
+    }
+  }
+  return { page: data.page, totalPages: data.total_pages, results };
 }
 
 async function trending(type = 'all') {
@@ -142,6 +155,25 @@ async function test() {
 // Where each title streams in the user's region (subscription, free or with ads),
 // as Belvedere service ids, for labelling Discover results. Discover itself only
 // filters by service; it doesn't say which one each result is on.
+const tvRatings = new Map(); // tmdbId -> US rating or null, for the session
+async function capTv(items, cap) {
+  const scale = parental.TV_RATINGS;
+  const max = scale.indexOf(cap);
+  if (max < 0) return items;
+  const queue = items.filter(i => !tvRatings.has(i.tmdbId));
+  const worker = async () => {
+    for (let i = queue.shift(); i; i = queue.shift()) {
+      try {
+        const data = await tmdb(`/tv/${i.tmdbId}/content_ratings`);
+        tvRatings.set(i.tmdbId, (data.results || []).find(r => r.iso_3166_1 === 'US')?.rating || null);
+      } catch { /* unknown: left out below, not cached */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return items.filter(i => { const r = tvRatings.get(i.tmdbId); const at = scale.indexOf(r); return at >= 0 && at <= max; })
+    .map(i => ({ ...i, rating: i.rating || tvRatings.get(i.tmdbId) }));
+}
+
 async function providers(items) {
   const { region } = cfg();
   const out = {};

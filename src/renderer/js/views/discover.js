@@ -4,7 +4,7 @@ import { api, isMock } from '../core/bridge.js';
 import { state, activeServices, isAllowed, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
 import { card } from '../components/card.js';
 import { segmented, chip, choice } from '../components/controls.js';
-import { openFilters, defaultFilters, activeCount, SORTS } from '../components/filters.js';
+import { openFilters, defaultFilters, familyCap, activeCount, SORTS } from '../components/filters.js';
 import * as input from '../core/input.js';
 import * as router from '../core/router.js';
 
@@ -74,8 +74,8 @@ export async function render(el) {
     if (reset) { page = 1; results.replaceChildren(); status.replaceChildren(h('div.loading', h('div.spinner'))); }
     saved = f;
     try {
-      const res = await api.catalog.discover({ ...f, page, certificationLte: f.certificationLte || profileLimit(f.type) });
-      totalPages = res.totalPages;
+      const res = await api.catalog.discover({ ...f, page, certificationLte: f.certificationLte || profileLimit(f.type) || null });
+      totalPages = res.totalPages; page = res.page || page; // the catalog may have read ahead
       const tag = f.services.length === 1 ? f.services[0] : null;
       const items = res.results.map(r => ({ ...r, service: r.service || tag })).filter(i => isAllowed(i));
       status.replaceChildren();
@@ -98,7 +98,7 @@ export async function render(el) {
     h('header.page-head',
       h('h1', 'Discover'),
       segmented([['movie', 'Movies'], ['tv', 'Shows']], f.type, type => {
-        saved = { ...f, type, genres: [], maxRuntime: null, certificationLte: null };
+        saved = { ...f, type, genres: [], maxRuntime: null, certificationLte: familyCap(type) };
         router.reload();
       }),
       h('span.spacer'),

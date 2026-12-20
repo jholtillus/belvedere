@@ -46,6 +46,12 @@ function reveal(el) {
   const top = el.closest('[data-scroll-top]');
   const view = el.closest('.view');
   if (top && view) { view.scrollTo({ top: 0 }); return; }
+  // Near the top of the page, scroll all the way up so the page's title and
+  // header controls are in view, rather than stopping part-way.
+  if (view) {
+    const v = view.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (r.top - v.top + view.scrollTop < view.clientHeight * 0.45) { view.scrollTo({ top: 0 }); return; }
+  }
   (el.closest('.row') || el).scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
@@ -68,7 +74,17 @@ export function move(dir) {
   const ac = { x: a.left + a.width / 2, y: a.top + a.height / 2 };
   let best = null, bestScore = Infinity;
 
-  for (const el of focusables()) {
+  // Moving up or down inside the page stays in the page until its first (or last)
+  // control: the page scrolls back to its header before focus leaves for the top bar.
+  let pool = focusables();
+  const page = axis === 'y' && from.closest('.view');
+  if (page) {
+    const inPage = pool.filter(el => page.contains(el) && el !== from);
+    const ahead = inPage.filter(el => { const b = el.getBoundingClientRect(); return sign > 0 ? b.top >= a.bottom - 4 : b.bottom <= a.top + 4; });
+    if (ahead.length) pool = inPage;
+  }
+
+  for (const el of pool) {
     if (el === from) continue;
     const b = el.getBoundingClientRect();
     // Candidate must lie beyond the current element's leading edge in that direction.

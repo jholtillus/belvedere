@@ -128,7 +128,7 @@ export function createMock() {
         let r = catalog.filter(c => (f.type || 'movie') === c.type);
         if (f.services?.length) r = r.filter(c => f.services.includes(c.service));
         if (f.minScore) r = r.filter(c => c.score >= f.minScore);
-        if (f.certificationLte) { const scale = ['G', 'PG', 'PG-13', 'R', 'NC-17']; r = r.filter(c => scale.indexOf(c.rating) <= scale.indexOf(f.certificationLte)); }
+        if (f.certificationLte) { const scale = f.type === 'tv' ? ['TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'] : ['G', 'PG', 'PG-13', 'R', 'NC-17']; r = r.filter(c => scale.indexOf(c.rating) <= scale.indexOf(f.certificationLte)); }
         if (f.yearFrom) r = r.filter(c => c.year >= f.yearFrom);
         if (f.yearTo) r = r.filter(c => c.year <= f.yearTo);
         return wait({ page: 1, totalPages: 1, results: r });

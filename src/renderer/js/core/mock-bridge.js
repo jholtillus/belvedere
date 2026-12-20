@@ -1,6 +1,6 @@
 // Browser-only stand-in for the Electron bridge. Sample data, no network.
 const SERVICES = [
-  ['netflix', 'Netflix', '#E50914'], ['disney', 'Disney+', '#113CCF'], ['max', 'Max', '#002BE7'],
+  ['netflix', 'Netflix', '#E50914'], ['disney', 'Disney+', '#113CCF'], ['max', 'HBO Max', '#002BE7'],
   ['prime', 'Prime Video', '#00A8E1'], ['hulu', 'Hulu', '#1CE783'], ['appletv', 'Apple TV+', '#6E7378'],
   ['peacock', 'Peacock', '#C9A100'], ['paramount', 'Paramount+', '#0064FF'], ['tubi', 'Tubi', '#7B2FF7', true],
   ['pluto', 'Pluto TV', '#0E9F8E', true], ['youtube', 'YouTube', '#FF0033']
@@ -71,6 +71,7 @@ export function createMock() {
       list: () => wait(SERVICES), configure: (id, p) => { Object.assign(svc(id), p, 'signedInOverride' in p ? { signedIn: p.signedInOverride } : {}); return wait(SERVICES); },
       signIn: id => { Object.assign(svc(id), { enabled: true }, svc(id).detection === 'manual' ? {} : { signedIn: true }); return wait(SERVICES, 400); },
       signOut: id => { svc(id).signedIn = false; return wait(SERVICES); },
+      markSignedIn: id => { Object.assign(svc(id), { enabled: true, signedIn: true }); return wait(SERVICES); },
       launch: (id, o = {}) => { console.info('[mock] launch', id); return svc(id).region && !o.skipRegionCheck ? fail('REGION_MISMATCH:US') : wait(true); },
       setAdReduction: (id, on) => { svc(id).adReduction = on; return wait(SERVICES); }
     },

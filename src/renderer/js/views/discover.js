@@ -9,6 +9,7 @@ import * as input from '../core/input.js';
 import * as router from '../core/router.js';
 
 let saved = null; // filters persist while the app is open
+let savedServices = null; // the signed-in services when they were saved
 
 function profileLimit(type) {
   const p = state.profile; if (!p) return null;
@@ -26,7 +27,14 @@ export async function render(el) {
     return;
   }
 
-  let f = saved || { ...defaultFilters('movie'), services: activeServices().map(s => s.id) };
+  // Services signed in or out since the filters were saved join or leave them.
+  const activeIds = activeServices().map(s => s.id);
+  if (saved && savedServices !== activeIds.join()) {
+    const before = (savedServices || '').split(',');
+    saved = { ...saved, services: activeIds.filter(id => saved.services.includes(id) || !before.includes(id)) };
+  }
+  savedServices = activeIds.join();
+  let f = saved || { ...defaultFilters('movie'), services: activeIds };
   let page = 1, totalPages = 1, genres = [];
   const results = h('div.grid', { 'data-nav-group': '' });
   const footer = h('div', { style: { display: 'flex', justifyContent: 'center', marginTop: 'var(--s-7)' } });

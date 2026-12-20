@@ -35,7 +35,7 @@ async function unlock(item) {
 
 async function launch(serviceId, detail) {
   if (!(await matureGate(detail))) return;
-  openService(serviceId, { query: detail.title });
+  openService(serviceId, { item: { title: detail.title, year: detail.year, type: detail.type } });
 }
 
 // Included = part of a subscription, free, or free with ads. Rentals and

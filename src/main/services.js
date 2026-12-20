@@ -7,19 +7,20 @@ const { BrowserWindow, session, ipcMain } = require('electron');
 const store = require('./store');
 const adblock = require('./adblock');
 const tunnel = require('./tunnel');
+const deeplinks = require('./deeplinks');
 
 // tmdbProviderIds map to TMDB "watch provider" ids (data supplied by JustWatch).
 const SERVICES = [
   { id: 'netflix', name: 'Netflix', color: '#E50914', home: 'https://www.netflix.com/browse', login: 'https://www.netflix.com/login', search: 'https://www.netflix.com/search?q=', domain: 'netflix.com', authCookies: ['NetflixId', 'SecureNetflixId'], tmdbProviderIds: [8] },
-  { id: 'disney', name: 'Disney+', color: '#113CCF', home: 'https://www.disneyplus.com/home', login: 'https://www.disneyplus.com/login', search: 'https://www.disneyplus.com/search?q=', domain: 'disneyplus.com', authCookies: [], tmdbProviderIds: [337] },
-  { id: 'max', name: 'Max', color: '#002BE7', home: 'https://play.max.com/', login: 'https://auth.max.com/login', search: 'https://play.max.com/search?q=', domain: 'max.com', authCookies: [], tmdbProviderIds: [1899, 384] },
-  { id: 'prime', name: 'Prime Video', color: '#00A8E1', home: 'https://www.amazon.com/gp/video/storefront', login: 'https://www.amazon.com/ap/signin', search: 'https://www.amazon.com/gp/video/search?phrase=', domain: 'amazon.com', authCookies: ['at-main', 'sess-at-main'], tmdbProviderIds: [9, 119] },
+  { id: 'disney', name: 'Disney+', color: '#113CCF', home: 'https://www.disneyplus.com/home', login: 'https://www.disneyplus.com/login', search: 'https://www.disneyplus.com/search?q=', domain: 'disneyplus.com', authCookies: [], signedInUrl: /^https:\/\/www\.disneyplus\.com\/(?:[a-z]{2}-[a-z]{2}\/)?(?:home|browse|select-profile|profiles?|search|watchlist|movies|series|entity-|play\/)/i, tmdbProviderIds: [337] },
+  { id: 'max', name: 'HBO Max', color: '#002BE7', home: 'https://play.hbomax.com/', login: 'https://auth.hbomax.com/login', search: 'https://play.hbomax.com/search?q=', domain: 'hbomax.com', authCookies: [], signedInUrl: /^https:\/\/play\.hbomax\.com\//i, tmdbProviderIds: [1899, 384] },
+  { id: 'prime', name: 'Prime Video', color: '#00A8E1', home: 'https://www.amazon.com/gp/video/storefront', login: 'https://www.amazon.com/ap/signin?openid.pape.max_auth_age=0&openid.return_to=https%3A%2F%2Fwww.amazon.com%2Fgp%2Fvideo%2Fstorefront&openid.identity=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.assoc_handle=usflex&openid.mode=checkid_setup&openid.claimed_id=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.ns=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0', search: 'https://www.amazon.com/s?i=instant-video&k=', domain: 'amazon.com', authCookies: ['at-main', 'sess-at-main'], tmdbProviderIds: [9, 119] },
   { id: 'hulu', name: 'Hulu', color: '#1CE783', home: 'https://www.hulu.com/hub/home', login: 'https://auth.hulu.com/web/login', search: 'https://www.hulu.com/search?q=', domain: 'hulu.com', authCookies: ['_hulu_session'], tmdbProviderIds: [15] },
   { id: 'appletv', name: 'Apple TV+', color: '#A2AAAD', home: 'https://tv.apple.com/', login: 'https://tv.apple.com/login', search: 'https://tv.apple.com/search?term=', domain: 'apple.com', authCookies: ['myacinfo'], tmdbProviderIds: [350] },
-  { id: 'peacock', name: 'Peacock', color: '#F4C400', home: 'https://www.peacocktv.com/watch/home', login: 'https://www.peacocktv.com/signin', search: 'https://www.peacocktv.com/watch/search?q=', domain: 'peacocktv.com', authCookies: [], tmdbProviderIds: [386] },
-  { id: 'paramount', name: 'Paramount+', color: '#0064FF', home: 'https://www.paramountplus.com/home/', login: 'https://www.paramountplus.com/account/signin/', search: 'https://www.paramountplus.com/search/?q=', domain: 'paramountplus.com', authCookies: [], tmdbProviderIds: [531] },
+  { id: 'peacock', name: 'Peacock', color: '#F4C400', home: 'https://www.peacocktv.com/watch/home', login: 'https://www.peacocktv.com/signin', search: 'https://www.peacocktv.com/watch/search?q=', domain: 'peacocktv.com', authCookies: [], signedInUrl: /^https:\/\/www\.peacocktv\.com\/watch\//i, tmdbProviderIds: [386] },
+  { id: 'paramount', name: 'Paramount+', color: '#0064FF', home: 'https://www.paramountplus.com/home/', login: 'https://www.paramountplus.com/account/signin/', search: 'https://www.paramountplus.com/search/?q=', domain: 'paramountplus.com', authCookies: [], signedInUrl: /^https:\/\/www\.paramountplus\.com\/(?:[a-z]{2}\/)?(?:home|browse|shows|movies|live-tv|search|account\/profiles)/i, tmdbProviderIds: [531] },
   { id: 'tubi', name: 'Tubi', color: '#7B2FF7', free: true, home: 'https://tubitv.com/home', login: 'https://tubitv.com/login', search: 'https://tubitv.com/search/', domain: 'tubitv.com', authCookies: [], tmdbProviderIds: [73] },
-  { id: 'pluto', name: 'Pluto TV', color: '#0E9F8E', free: true, home: 'https://pluto.tv/live-tv', login: 'https://pluto.tv/', search: 'https://pluto.tv/search/details?query=', domain: 'pluto.tv', authCookies: [], tmdbProviderIds: [300] },
+  { id: 'pluto', name: 'Pluto TV', color: '#0E9F8E', free: true, home: 'https://pluto.tv/live-tv', login: 'https://pluto.tv/', search: 'https://pluto.tv/search?query=', domain: 'pluto.tv', authCookies: [], tmdbProviderIds: [300] },
   { id: 'youtube', name: 'YouTube', color: '#FF0033', home: 'https://www.youtube.com/tv', login: 'https://accounts.google.com/ServiceLogin?service=youtube', search: 'https://www.youtube.com/results?search_query=', domain: 'youtube.com', authCookies: ['SAPISID', '__Secure-3PSID'], tmdbProviderIds: [192] }
 ];
 
@@ -123,17 +124,75 @@ function goBack(win, closeNow) {
   else win.close();
 }
 
+// Pages that mean "not signed in" on any service.
+const SIGNED_OUT_URL = /\/(?:identity|login|log-in|signin|sign-in|signup|sign-up|welcome|auth)\b|[?&]returnTo=/i;
+const looksSignedIn = (svc, url) => Boolean(svc.signedInUrl && url && svc.signedInUrl.test(url) && !SIGNED_OUT_URL.test(url));
+
+// For services without a readable login cookie (Disney+, HBO Max, Peacock,
+// Paramount+): load the service's home page out of sight and see whether it stays
+// on the signed-in app or is sent to its sign-in or marketing page.
+function checkSignedIn(svc, { settleMs = 6000, capMs = 20000 } = {}) {
+  if (!svc.signedInUrl) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const win = new BrowserWindow({ show: false, width: 1280, height: 800, webPreferences: { partition: `persist:svc-${svc.id}`, contextIsolation: true, sandbox: true } });
+    const wc = win.webContents;
+    wc.setAudioMuted(true);
+    let done = false, settle = null;
+    // Signed in only if the page stayed on the app AND drew it: some text, no
+    // password box, and no "Log in" / "Sign up" call to action on screen.
+    const PAGE = `(() => {
+      const t = document.body ? document.body.innerText : '';
+      return { length: t.trim().length, password: Boolean(document.querySelector('input[type=password]')),
+        cta: /\\b(log ?in|sign ?in|sign ?up|subscribe now|get started|start your free trial)\\b/i.test(t) };
+    })()`;
+    const finish = async verdict => {
+      if (done) return;
+      done = true; clearTimeout(settle); clearTimeout(cap);
+      let result = verdict;
+      if (result === undefined) {
+        const url = win.isDestroyed() ? '' : wc.getURL();
+        const page = looksSignedIn(svc, url) && !win.isDestroyed() ? await wc.executeJavaScript(PAGE, true).catch(() => null) : null;
+        result = Boolean(page && page.length > 80 && !page.password && !page.cta);
+      }
+      if (!win.isDestroyed()) win.destroy();
+      resolve(result);
+    };
+    const bump = () => { clearTimeout(settle); settle = setTimeout(() => finish(), settleMs); };
+    const cap = setTimeout(() => finish(), capMs);
+    wc.on('did-navigate', bump);
+    wc.on('did-navigate-in-page', bump);
+    wc.on('did-fail-load', (_e, code, _desc, _url, isMain) => { if (isMain && code !== -3) finish(null); });
+    wc.loadURL(svc.home).catch(() => {});
+    bump();
+  });
+}
+
 async function signIn(id, parent) {
   const svc = byId(id);
   await prepare(id, { skipRegionCheck: true });
-  return new Promise(resolve => {
+  let lastUrl = '';
+  await new Promise(resolve => {
     const win = openWindow(id, svc.login, { fullscreen: false, parent });
     win.setSize(1100, 800); win.center();
-    win.on('closed', () => {
-      configure(id, { enabled: true });
-      resolve(list());
-    });
+    const note = () => { try { lastUrl = win.webContents.getURL(); } catch { /* closing */ } };
+    win.webContents.on('did-navigate', note);
+    win.webContents.on('did-navigate-in-page', note);
+    win.on('close', note);
+    win.on('closed', resolve);
   });
+  const patch = { enabled: true };
+  if (svc.signedInUrl && !svc.free) {
+    const verdict = looksSignedIn(svc, lastUrl) || await checkSignedIn(svc).catch(() => null);
+    if (verdict === true) patch.signedInOverride = true;
+  }
+  configure(id, patch);
+  return list();
+}
+
+// The user's own confirmation, for services whose sign-in can't be read.
+function markSignedIn(id) {
+  if (!byId(id)) throw new Error('UNKNOWN_SERVICE');
+  return configure(id, { signedInOverride: true, enabled: true });
 }
 
 async function signOut(id) {
@@ -141,12 +200,17 @@ async function signOut(id) {
   return configure(id, { signedInOverride: false });
 }
 
-async function launch(id, { query, url, skipRegionCheck } = {}, parent) {
+// item: { title, year, type } opens that title's own page where the service allows
+// it (Prime Video, Pluto TV), otherwise the service's search for the title.
+async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   const svc = byId(id);
-  const target = url || (query ? svc.search + encodeURIComponent(query) : svc.home);
   if (playback && !playback.isDestroyed()) playback.close();
-  await prepare(id, { skipRegionCheck });
+  const ses = await prepare(id, { skipRegionCheck });
+  const title = (item && item.title) || query;
+  const direct = !url && item ? await deeplinks.resolve(id, ses, { ...item, language: store.get('catalog').language }) : null;
+  const target = url || direct || (title ? svc.search + encodeURIComponent(title) : svc.home);
   playback = openWindow(id, target, { fullscreen: true, parent });
+  if (!url && !direct && item) deeplinks.inPage(id, playback.webContents, item); // Prime Video: on to the title's page
   playback.on('closed', () => { playback = null; if (parent && !parent.isDestroyed()) parent.focus(); });
   return true;
 }
@@ -203,6 +267,6 @@ function registerPadBridge() {
 }
 
 module.exports = {
-  SERVICES, list, configure, setAdReduction, signIn, signOut, launch, registerPadBridge, addPadTarget,
+  SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, checkSignedIn, launch, registerPadBridge, addPadTarget,
   ALLOWED_PERMISSIONS, PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
 };

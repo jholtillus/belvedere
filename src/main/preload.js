@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld('belvedere', {
   },
   services: {
     list: () => call('services:list'), configure: (id, p) => call('services:configure', id, p),
-    signIn: id => call('services:signIn', id), signOut: id => call('services:signOut', id), launch: (id, o) => call('services:launch', id, o),
+    signIn: id => call('services:signIn', id), signOut: id => call('services:signOut', id), markSignedIn: id => call('services:markSignedIn', id), launch: (id, o) => call('services:launch', id, o),
     setAdReduction: (id, on) => call('services:setAdReduction', id, on)
   },
   tunnel: {

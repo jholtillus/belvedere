@@ -17,6 +17,7 @@ export const countryName = code => { try { return new Intl.DisplayNames(['en'], 
 // if the connection is elsewhere (Surfshark off, or on another server), ask.
 // A service routed through the built-in connection never falls back to a direct one.
 export async function openService(id, opts = {}) {
+  if (opts.item && !opts.skipRegionCheck) toast(`Opening ${opts.item.title}…`);
   try { return await api.services.launch(id, opts); }
   catch (e) {
     const code = String(e.code || '');
@@ -40,20 +41,25 @@ export async function openService(id, opts = {}) {
   }
 }
 
-// Opens the service's sign-in window and waits for it to close. Some services
-// (Disney+, Max, Peacock, Paramount+) keep their login where Belvedere cannot
-// see it, so for those Belvedere asks instead of guessing.
+// Opens the service's sign-in window and waits for it to close. Disney+, HBO Max,
+// Peacock and Paramount+ keep their login where Belvedere cannot read it, so
+// Belvedere checks whether their home page opens signed in, and asks only if
+// that check is inconclusive.
+// Confirming a sign-in needs no settings PIN, just as signing in doesn't.
+const configureSignedIn = id => api.services.markSignedIn(id).catch(() => { toast('Could not save the sign-in.', { error: true }); return state.services; });
+
 export async function signInFlow(s, { optional = false } = {}) {
   toast(optional ? `Signing in to ${s.name} is optional. Close the window to return.` : `Sign in to ${s.name}, then close the window to return.`);
   state.services = await api.services.signIn(s.id);
   const now = state.services.find(x => x.id === s.id);
-  if (now && !now.signedIn && now.detection === 'manual') {
+  if (now && now.signedIn && !s.free) toast(`Signed in to ${s.name}.`);
+  else if (now && !now.signedIn && now.detection === 'manual') {
     const yes = await confirm({
       title: `Did you finish signing in to ${s.name}?`,
       message: `${s.name} doesn’t tell Belvedere when you’re signed in. Choose Yes if you reached your profiles or home screen.`,
       okLabel: 'Yes, I’m signed in', cancelLabel: 'Not yet'
     });
-    if (yes) state.services = await api.services.configure(s.id, { signedInOverride: true, enabled: true }).catch(() => state.services);
+    if (yes) state.services = await configureSignedIn(s.id);
   }
   return state.services;
 }
@@ -83,7 +89,7 @@ export async function render(el) {
         } })];
       else actions = [
         btn('Sign in', { cls: 'accent', icon: icon('users'), onClick: async () => { await signInFlow(s); paint(); } }),
-        s.detection === 'manual' ? btn('Already signed in', { cls: 'ghost', onClick: async () => { state.services = await api.services.configure(s.id, { signedInOverride: true, enabled: true }).catch(() => state.services); paint(); } }) : null];
+        s.detection === 'manual' ? btn('Already signed in', { cls: 'ghost', onClick: async () => { state.services = await configureSignedIn(s.id); paint(); } }) : null];
       const via = s.routed && tunnelName ? h('span.service-route', icon('globe'), `Opens via ${tunnelName}`)
         : s.region ? h('span.service-route', icon('globe'), `Opens in ${countryName(s.region)}`) : null;
       return h('article.service-tile', { 'data-nav-group': '' },

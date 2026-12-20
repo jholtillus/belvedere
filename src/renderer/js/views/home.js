@@ -40,7 +40,7 @@ export async function render(el) {
   const [trending, perService] = await Promise.all([
     state.catalog.hasKey || !window.belvedere ? api.catalog.trending('all').catch(() => []) : [],
     // Paid services first; free ones (Tubi, Pluto TV) list their titles as free or with ads.
-    Promise.all([...services].sort((a, b) => (a.free ? 1 : 0) - (b.free ? 1 : 0)).slice(0, 6).map(s =>
+    Promise.all([...services].sort((a, b) => (a.free ? 1 : 0) - (b.free ? 1 : 0)).map(s =>
       api.catalog.discover({ type: 'movie', services: [s.id], monetization: s.free ? ['free', 'ads'] : ['subscription'], certificationLte: limit })
         .then(r => ({ service: s, items: r.results.map(x => ({ ...x, service: x.service || s.id })) }))
         .catch(() => ({ service: s, items: [] }))))

@@ -158,10 +158,14 @@ function registerIpc() {
   handle('services:configure', (id, patch) => { requireAdmin(); return services.configure(id, patch); });
   handle('services:signIn', id => services.signIn(id, win));
   handle('services:signOut', id => services.signOut(id));
+  handle('services:markSignedIn', id => services.markSignedIn(id));
   handle('services:launch', (id, opts) => {
     const p = activeProfile();
     if (p && p.blockedServices.includes(id)) throw new Error('BLOCKED_BY_PROFILE');
-    return services.launch(id, opts, win);
+    const o = opts || {};
+    const it = o.item && typeof o.item === 'object' ? o.item : null;
+    const item = it && typeof it.title === 'string' ? { title: it.title.slice(0, 200), year: Number(it.year) || null, type: it.type === 'tv' ? 'tv' : 'movie' } : null;
+    return services.launch(id, { query: typeof o.query === 'string' ? o.query : undefined, url: typeof o.url === 'string' && /^https:\/\//.test(o.url) ? o.url : undefined, item, skipRegionCheck: Boolean(o.skipRegionCheck) }, win);
   });
   handle('services:setAdReduction', (id, on) => { requireAdmin(); return services.setAdReduction(id, on); });
 
@@ -311,7 +315,7 @@ function registerIpc() {
 
 app.whenReady().then(async () => {
   log.init();
-  // castlabs Electron ships the Widevine CDM that Netflix, Disney+, Max etc. require.
+  // castlabs Electron ships the Widevine CDM that Netflix, Disney+, HBO Max etc. require.
   if (components && components.whenReady) {
     await components.whenReady()
       .then(() => { widevine = 'ready'; log.info('Widevine ready'); })

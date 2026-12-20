@@ -117,7 +117,7 @@ export async function render(el) {
         btn('Sign in', { cls: 'accent', icon: icon('users'), onClick: async () => { await signInFlow(s); paint(); } }),
         s.detection === 'manual' ? btn('Already signed in', { cls: 'ghost', onClick: async () => { state.services = await configureSignedIn(s.id); paint(); } }) : null];
       const unsigned = s.unsignedPlayer && !isBlocked
-        ? h('span.service-route.warn', icon('info'), s.packaged ? 'Won’t play: this copy isn’t DRM-signed (see the README)' : 'Won’t play until you run npm run sign:dev')
+        ? h('span.service-route.warn', icon('info'), s.packaged ? 'Lower picture quality: this copy isn’t DRM-signed (see the README)' : 'Lower picture quality until you run npm run sign:dev')
         : null;
       const via = s.routed && tunnelName ? h('span.service-route', icon('globe'), `Opens via ${tunnelName}`)
         : s.region ? h('span.service-route', icon('globe'), `Opens in ${countryName(s.region)}`) : null;

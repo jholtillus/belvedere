@@ -28,4 +28,21 @@ function isAllowed(profile, { type, rating }) {
   return idx <= scale.indexOf(limit);
 }
 
-module.exports = { MOVIE_RATINGS, TV_RATINGS, hashPin, verifyPin, isAllowed };
+// Titles that always ask for the admin PIN (when that safeguard is on), whatever
+// the profile: R, NC-17, TV-MA, and anything unrated or with an unknown rating.
+const MATURE = new Set(['R', 'NC-17', 'TV-MA', 'X']);
+function isMature({ type, rating }) {
+  if (!rating) return true;
+  const scale = type === 'tv' ? TV_RATINGS : MOVIE_RATINGS;
+  if (MATURE.has(rating)) return true;
+  return !scale.includes(rating) && !MOVIE_RATINGS.includes(rating) && !TV_RATINGS.includes(rating);
+}
+
+// Permission to play a mature title, granted by the admin PIN and kept for a few hours.
+const GRANT_MS = 4 * 60 * 60 * 1000;
+const grants = new Map(); // key -> expiry
+function grant(keys) { const until = Date.now() + GRANT_MS; for (const k of keys) grants.set(String(k), until); }
+function granted(key) { const t = grants.get(String(key)); return Boolean(t && t > Date.now()); }
+function clearGrants() { grants.clear(); }
+
+module.exports = { MOVIE_RATINGS, TV_RATINGS, hashPin, verifyPin, isAllowed, isMature, grant, granted, clearGrants };

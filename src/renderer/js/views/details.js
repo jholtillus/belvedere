@@ -6,6 +6,8 @@ import { artwork } from '../components/card.js';
 import { pinPrompt, toast, openOverlay } from '../core/ui.js';
 import { openService } from './services.js';
 import { reviewButtons } from '../components/reviews.js';
+import { matureGate, gateKeys, noteGranted } from '../core/gate.js';
+import { setRating } from '../components/rating.js';
 import { choice } from '../components/controls.js';
 import * as router from '../core/router.js';
 
@@ -23,13 +25,17 @@ function listButton(item) {
 
 const sepLine = parts => h('div.meta-line', parts.filter(Boolean).flatMap((m, i) => i ? [h('span.sep'), typeof m === 'string' ? h('span', m) : m] : [typeof m === 'string' ? h('span', m) : m]));
 
-async function unlock() {
-  const pin = await pinPrompt({ title: 'Parental controls', message: 'Enter the admin PIN to allow this title once.', verify: async p => { try { await api.parental.verify(p); return true; } catch { return false; } } });
+// Unlocks a title above the profile's limit; also counts as the mature-title PIN.
+async function unlock(item) {
+  const keys = gateKeys(item);
+  const pin = await pinPrompt({ title: 'Parental controls', message: 'Enter the settings PIN to allow this title.', verify: async p => { try { await api.parental.allowMature(p, keys); return true; } catch { return false; } } });
+  if (pin) noteGranted(item);
   return Boolean(pin);
 }
 
-function launch(serviceId, title) {
-  openService(serviceId, { query: title });
+async function launch(serviceId, detail) {
+  if (!(await matureGate(detail))) return;
+  openService(serviceId, { query: detail.title });
 }
 
 // Included = part of a subscription, free, or free with ads. Rentals and
@@ -51,7 +57,7 @@ function offerGroups(detail, kinds) {
       const usable = svc && mine.has(svc.id);
       const logo = o.logo ? h('img', { src: o.logo, alt: '' }) : h('span.logo', { style: { background: svc ? svc.color : 'var(--surface-4)' } }, o.providerName.slice(0, 1));
       return usable
-        ? h('button.offer', { 'data-nav': '', type: 'button', on: { click: () => launch(svc.id, detail.title) } }, logo, h('span.offer-name', o.providerName))
+        ? h('button.offer', { 'data-nav': '', type: 'button', on: { click: () => launch(svc.id, detail) } }, logo, h('span.offer-name', o.providerName))
         : h('span.offer.inactive', logo, h('span.offer-name', o.providerName));
     })))));
 }
@@ -85,13 +91,13 @@ async function streamDetails(el, item) {
   const paint = () => {
     const actions = allowed
       ? h('div.btn-row', { 'data-nav-group': '' },
-          primary ? btn(`Watch on ${serviceById(primary.serviceId).name}`, { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => launch(primary.serviceId, d.title) }) : null,
+          primary ? btn(`Watch on ${serviceById(primary.serviceId).name}`, { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => launch(primary.serviceId, d) }) : null,
           listButton(item),
           rentals(d).length ? btn(`Rent or buy (${rentals(d).length})`, { cls: 'ghost lg', icon: icon('menu'), onClick: () => rentalMenu(d) }) : null,
           d.justWatchLink ? btn('All options', { cls: 'ghost lg', icon: icon('external'), onClick: () => api.app.openExternal(d.justWatchLink) }) : null)
       : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } },
           h('div.lock-note', icon('lock'), `Rated ${d.rating || 'unrated'}, which is above this profile’s limit.`),
-          h('div.btn-row', btn('Unlock with PIN', { cls: 'lg', icon: icon('unlock'), attrs: { 'data-nav-autofocus': '' }, onClick: async () => { if (await unlock()) { allowed = true; el.replaceChildren(); paint(); } } }),
+          h('div.btn-row', btn('Unlock with PIN', { cls: 'lg', icon: icon('unlock'), attrs: { 'data-nav-autofocus': '' }, onClick: async () => { if (await unlock(d)) { allowed = true; el.replaceChildren(); paint(); } } }),
             btn('Back', { cls: 'ghost lg', icon: icon('back'), onClick: () => router.back() })));
     add(el,
       d.backdrop ? h('div.details-bg', { style: { backgroundImage: `url("${d.backdrop}")` } }) : null,
@@ -113,21 +119,6 @@ async function streamDetails(el, item) {
   paint();
 }
 
-function setRating(item, onDone) {
-  const scale = item.type === 'tv' ? TV_RATINGS : MOVIE_RATINGS;
-  let value = item.rating || null;
-  const ov = openOverlay(h('div.modal',
-    h('h3', 'Set age rating'), h('p', 'Used by parental controls. Unrated files are hidden from kids profiles unless allowed.'),
-    choice([[null, 'Unrated'], ...scale.map(r => [r, r])], value, v => { value = v; }),
-    h('div.btn-row', btn('Cancel', { cls: 'ghost', onClick: () => ov.close() }),
-      btn('Save', { cls: 'accent', onClick: async () => {
-        try {
-          for (const target of item.episodes || [item]) await api.library.setMeta(target.id, { rating: value, ratingSource: 'user' });
-          await refreshLibrary(); ov.close(); onDone(value);
-        } catch (e) { toast(e.code === 'ADMIN_LOCKED' ? 'Unlock parental controls in Settings first.' : 'Could not save.', { error: true }); }
-      } }))));
-}
-
 async function markWatched(item, watched) {
   const p = state.progress[item.id] || {};
   await api.progress.set(item.id, { position: 0, duration: p.duration || 0, watched });
@@ -146,7 +137,8 @@ function localDetails(el, item) {
     const actions = !allowed
       ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } },
           h('div.lock-note', icon('lock'), item.rating ? `Rated ${item.rating}, above this profile’s limit.` : 'Unrated titles are hidden for this profile.'),
-          h('div.btn-row', btn('Unlock with PIN', { cls: 'lg', icon: icon('unlock'), attrs: { 'data-nav-autofocus': '' }, onClick: async () => { if (await unlock()) { allowed = true; paint(); } } })))
+          h('div.btn-row', btn('Unlock with PIN', { cls: 'lg', icon: icon('unlock'), attrs: { 'data-nav-autofocus': '' }, onClick: async () => { if (await unlock(item)) { allowed = true; paint(); } } }),
+            btn('Age rating', { cls: 'ghost lg', icon: icon('shield'), onClick: () => setRating(item, r => { item.rating = r; allowed = isAllowed(item); paint(); }) })))
       : h('div.btn-row', { 'data-nav-group': '' },
           isShow
             ? btn('Play first episode', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => play(item.episodes[0]) })

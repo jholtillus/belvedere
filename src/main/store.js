@@ -13,7 +13,8 @@ const DEFAULTS = {
     { id: 'p-kids', name: 'Kids', color: '#F2B872', kind: 'kids', maxMovieRating: 'PG', maxTvRating: 'TV-Y7', pinHash: null, blockedServices: [], allowLocalUnrated: false }
   ],
   parental: {
-    adminPinHash: null           // required to edit profiles / settings when set
+    adminPinHash: null,          // required to edit profiles / settings when set
+    matureGate: true             // R, NC-17, TV-MA and unrated titles ask for the admin PIN on every profile
   },
   services: {},                  // { [serviceId]: { enabled, signedInOverride } }
   library: { folders: [], items: [], lastScan: null, matchMetadata: true },

@@ -2,12 +2,15 @@ import { h, btn } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api, isMock } from '../core/bridge.js';
 import { state, refreshLibrary, refreshServices, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
-import { toggle, choice, chip } from '../components/controls.js';
+import { toggle, choice, chip, segmented } from '../components/controls.js';
 import { toast, confirm, pinPrompt, openOverlay } from '../core/ui.js';
 import { avatar } from './profiles.js';
 import * as input from '../core/input.js';
 import * as router from '../core/router.js';
 import { deviceChoice, xboxLayout, PAIR_REMOTE, PAIR_XBOX } from '../components/controller.js';
+import { clearGrants, isMature } from '../core/gate.js';
+import { setRating } from '../components/rating.js';
+import { libraryEntries } from './library.js';
 
 const SECTIONS = [
   ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
@@ -86,17 +89,21 @@ async function profilesSection(body, repaint) {
 async function parentalSection(body, repaint) {
   const p = await api.parental.get();
   body.append(
-    panel('Admin PIN', 'When set, changing profiles, services, folders and settings requires this PIN. It also unlocks individual titles above a profile’s limit.',
+    panel('Settings PIN', 'When set, changing profiles, services, folders and settings requires this PIN. It also unlocks individual titles above a profile’s limit.',
       h('div.list',
-        listRow('Admin PIN', p.hasAdminPin ? 'Set' : 'Not set',
+        listRow('Settings PIN', p.hasAdminPin ? 'Set' : 'Not set',
           btn(p.hasAdminPin ? 'Change PIN' : 'Set PIN', { cls: 'sm', onClick: async () => {
-            const pin = await askNewPin('Admin PIN'); if (!pin) return;
-            try { await api.parental.save({ adminPin: pin }); toast('Admin PIN saved'); repaint(); } catch (e) { toast(errMsg(e), { error: true }); }
+            const pin = await askNewPin('Settings PIN'); if (!pin) return;
+            try { await api.parental.save({ adminPin: pin }); toast('Settings PIN saved'); repaint(); } catch (e) { toast(errMsg(e), { error: true }); }
           } }),
           p.hasAdminPin ? btn('Remove', { cls: 'sm ghost danger', onClick: async () => {
-            try { await api.parental.save({ adminPin: '' }); toast('Admin PIN removed'); repaint(); } catch (e) { toast(errMsg(e), { error: true }); }
+            try { await api.parental.save({ adminPin: '' }); toast('Settings PIN removed'); repaint(); } catch (e) { toast(errMsg(e), { error: true }); }
           } }) : null),
-        p.hasAdminPin ? listRow('Lock settings now', 'Settings unlock for 10 minutes after the PIN is entered.', btn('Lock', { cls: 'sm', icon: icon('lock'), onClick: async () => { await api.parental.lock(); repaint(); } })) : null)),
+        p.hasAdminPin ? listRow('Lock settings now', 'Settings unlock for 10 minutes after the PIN is entered.', btn('Lock', { cls: 'sm', icon: icon('lock'), onClick: async () => { await api.parental.lock(); clearGrants(); repaint(); } })) : null)),
+    panel('Mature titles', 'Applies on every profile, including adult ones. One PIN entry covers that title or show for 4 hours; switching profile or locking settings asks again.',
+      h('div.list',
+        listRow('Ask for the settings PIN', p.hasAdminPin ? 'Before playing anything rated R, NC-17 or TV-MA, or unrated.' : 'Set a settings PIN above to use this.',
+          toggle(p.matureGate !== false && p.hasAdminPin, async v => { try { await api.parental.save({ matureGate: v }); } catch (e) { toast(errMsg(e), { error: true }); } repaint(); }, 'Ask for the settings PIN for mature titles')))),
     panel('How limits apply', null,
       h('p', 'Local files use the rating you assign in each title’s details. Catalog results are filtered by US certification for movies; TV is limited to family and kids genres when a profile’s TV limit is below TV-MA. Inside a streaming service, that service’s own profile and parental settings still apply, so set a matching kids profile there too.')));
 }
@@ -125,7 +132,30 @@ async function librarySection(body, repaint) {
       h('div.list',
         listRow('Match files with TMDB', 'Runs after each scan.', toggle(lib.matchMetadata !== false, async v => { try { await api.library.setMatching(v); } catch (e) { toast(errMsg(e), { error: true }); } }, 'Match files')),
         listRow('Match again', 'Clears earlier matches and looks every title up again.', btn('Rematch', { cls: 'sm', onClick: async () => { try { toast('Matching…'); await api.library.rematch(); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } } })))),
+    ratingsPanel(repaint),
     panel('Naming', 'Recognised automatically:', h('div.key-list', h('kbd', 'Title (2016).mp4'), h('kbd', 'Show S01E02.mkv'), h('kbd', 'Title.vtt / .srt subtitles'), h('kbd', 'Title.jpg poster'))));
+}
+
+// Every local title with its age rating, so any file can be rated in one place.
+let ratingFilter = 'all';
+function ratingsPanel(repaint) {
+  const entries = libraryEntries();
+  const ratingOf = e => {
+    if (!e.episodes) return e.rating || null;
+    const set = new Set(e.episodes.map(x => x.rating || null));
+    return set.size === 1 ? [...set][0] : 'mixed';
+  };
+  const shown = entries.filter(e => ratingFilter === 'all' || (ratingFilter === 'unrated' ? (e.episodes ? e.episodes.some(x => !x.rating) : !e.rating) : isMature({ rating: ratingOf(e) === 'mixed' ? null : ratingOf(e) })));
+  const rows = shown.map(e => {
+    const r = ratingOf(e);
+    const kind = e.episodes ? `Show · ${e.sub}` : `Movie${e.year ? ` · ${e.year}` : ''}`;
+    return listRow(e.title, kind,
+      h('span.badge', { class: r && r !== 'mixed' ? '' : 'muted' }, r === 'mixed' ? 'Mixed' : r || 'Unrated'),
+      btn('Set rating', { cls: 'sm', icon: icon('shield'), onClick: () => setRating(e, () => repaint()) }));
+  });
+  return panel('Age ratings', `${entries.length} title${entries.length === 1 ? '' : 's'} in your library. Ratings you set here are kept when files are matched again.`,
+    h('div', { style: { marginBottom: 'var(--s-4)' } }, segmented([['all', 'All'], ['unrated', 'Unrated'], ['pin', 'Needs settings PIN']], ratingFilter, v => { ratingFilter = v; repaint(); })),
+    h('div.list', rows.length ? rows : [h('p', ratingFilter === 'all' ? 'No files yet. Add a folder above.' : 'Nothing in this list.')]));
 }
 
 // ---------- Catalog ----------
@@ -356,9 +386,9 @@ export async function render(el, params) {
     panelEl.replaceChildren(body);
     const parental = await api.parental.get();
     if (!parental.unlocked && !OPEN_SECTIONS.has(section)) {
-      body.append(h('div.empty', { style: { margin: 0 } }, icon('lock'), h('h3', 'Settings are locked'), h('p', 'Enter the admin PIN to change profiles, services and parental controls.'),
+      body.append(h('div.empty', { style: { margin: 0 } }, icon('lock'), h('h3', 'Settings are locked'), h('p', 'Enter the settings PIN to change profiles, services and parental controls.'),
         h('div.btn-row', btn('Unlock', { cls: 'accent', icon: icon('unlock'), onClick: async () => {
-          const ok = await pinPrompt({ title: 'Admin PIN', verify: async p => { try { await api.parental.unlock(p); return true; } catch { return false; } } });
+          const ok = await pinPrompt({ title: 'Settings PIN', verify: async p => { try { await api.parental.unlock(p); return true; } catch { return false; } } });
           if (ok) show(true);
         } }))));
     } else {

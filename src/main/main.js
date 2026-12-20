@@ -93,6 +93,7 @@ function registerIpc() {
     const p = store.get('profiles').find(x => x.id === id);
     if (!p) throw new Error('NOT_FOUND');
     if (p.pinHash && !parental.verifyPin(pin || '', p.pinHash)) throw new Error('BAD_PIN');
+    parental.clearGrants(); // a new viewer starts without mature-title permissions
     store.set('activeProfileId', id);
     return publicProfile(p);
   });
@@ -133,7 +134,14 @@ function registerIpc() {
   });
   // Allows one title without unlocking settings.
   handle('parental:verify', pin => { checkAdminPin(pin); return true; });
-  handle('parental:lock', () => { adminUnlockedUntil = 0; return true; });
+  // Allows mature titles (local item ids or catalog keys) for a few hours.
+  handle('parental:allowMature', (pin, keys) => {
+    checkAdminPin(pin);
+    if (!Array.isArray(keys) || keys.length > 2000) throw new Error('BAD_KEYS');
+    parental.grant(keys);
+    return true;
+  });
+  handle('parental:lock', () => { adminUnlockedUntil = 0; parental.clearGrants(); return true; });
   handle('parental:save', patch => {
     requireAdmin();
     const { adminPin, ...rest } = patch;

@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('belvedere', {
     select: (id, pin) => call('profiles:select', id, pin), save: p => call('profiles:save', p), remove: id => call('profiles:remove', id)
   },
   parental: {
-    get: () => call('parental:get'), unlock: pin => call('parental:unlock', pin), verify: pin => call('parental:verify', pin), lock: () => call('parental:lock'), save: p => call('parental:save', p)
+    get: () => call('parental:get'), unlock: pin => call('parental:unlock', pin), verify: pin => call('parental:verify', pin), allowMature: (pin, keys) => call('parental:allowMature', pin, keys), lock: () => call('parental:lock'), save: p => call('parental:save', p)
   },
   services: {
     list: () => call('services:list'), configure: (id, p) => call('services:configure', id, p),

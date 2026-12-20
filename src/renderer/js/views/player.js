@@ -7,6 +7,7 @@ import { state, refreshProgress, isAllowed } from '../core/state.js';
 import * as input from '../core/input.js';
 import * as focus from '../core/focus.js';
 import * as router from '../core/router.js';
+import { matureGate } from '../core/gate.js';
 
 export const chrome = false;
 
@@ -22,6 +23,8 @@ function nextEpisode(item) {
 
 export async function render(el, { item, fromStart }) {
   el.className = 'view flush';
+  // R, NC-17, TV-MA and unrated files ask for the settings PIN first (on every profile).
+  if (!(await matureGate({ ...item, source: 'local' }))) { router.back(); return; }
   const video = h('video', { src: `media://item/${item.id}`, autoplay: true, preload: 'auto', crossorigin: 'anonymous' });
   if (item.subtitles) video.append(h('track', { kind: 'subtitles', src: `media://subs/${item.id}`, srclang: 'en', label: 'Subtitles', default: true }));
 

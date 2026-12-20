@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { protocol } = require('electron');
 const store = require('./store');
+const parental = require('./parental');
 
 const VIDEO_EXT = new Set(['.mp4', '.m4v', '.mkv', '.webm', '.mov', '.avi', '.ts', '.wmv']);
 const MIME = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime', '.avi': 'video/x-msvideo', '.ts': 'video/mp2t', '.wmv': 'video/x-ms-wmv', '.vtt': 'text/vtt', '.srt': 'text/plain', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
@@ -119,6 +120,12 @@ function srtToVtt(text) {
 }
 
 // media://item/<id> streams the file with HTTP range support so seeking works.
+function matureLocked(item) {
+  const { adminPinHash, matureGate } = store.get('parental');
+  if (!adminPinHash || matureGate === false) return false;
+  return parental.isMature({ type: item.type, rating: item.rating }) && !parental.granted(item.id);
+}
+
 function registerProtocol() {
   protocol.handle('media', async request => {
     const url = new URL(request.url);
@@ -128,6 +135,8 @@ function registerProtocol() {
     if (!item) return new Response('Not found', { status: 404 });
     const file = which === 'poster' ? item.poster : which === 'subs' ? item.subtitles : item.path;
     if (!file) return new Response('Not found', { status: 404 });
+    // Mature titles stream only after the admin PIN was entered for them.
+    if (which === 'item' && matureLocked(item)) return new Response('PIN required', { status: 403 });
     const ext = path.extname(file).toLowerCase();
 
     if (which === 'subs') {

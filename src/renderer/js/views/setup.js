@@ -44,13 +44,13 @@ const STEPS = [
   },
   {
     id: 'pin', title: 'Protect the settings',
-    lede: 'An admin PIN stops anyone else from changing profiles, limits, services or folders, and lets you unlock a single title for a child. Recommended when kids use this TV.',
+    lede: 'A settings PIN stops anyone else from changing profiles, limits, services or folders, and lets you unlock a single title for a child. Recommended when kids use this TV.',
     body: async () => {
       const p = await api.parental.get();
-      const status = h('span', p.hasAdminPin ? 'Admin PIN is set.' : 'No admin PIN yet.');
-      return h('div.list', row('Admin PIN', null, status, btn(p.hasAdminPin ? 'Change PIN' : 'Set PIN', { cls: 'accent', icon: icon('lock'), onClick: async () => {
-        const pin = await askNewPin('Admin PIN'); if (!pin) return;
-        try { await api.parental.save({ adminPin: pin }); await api.parental.unlock(pin); status.textContent = 'Admin PIN is set.'; toast('Admin PIN saved'); }
+      const status = h('span', p.hasAdminPin ? 'Settings PIN is set.' : 'No settings PIN yet.');
+      return h('div.list', row('Settings PIN', null, status, btn(p.hasAdminPin ? 'Change PIN' : 'Set PIN', { cls: 'accent', icon: icon('lock'), onClick: async () => {
+        const pin = await askNewPin('Settings PIN'); if (!pin) return;
+        try { await api.parental.save({ adminPin: pin }); await api.parental.unlock(pin); status.textContent = 'Settings PIN is set.'; toast('Settings PIN saved'); }
         catch { toast('Could not save the PIN.', { error: true }); }
       } })), h('p', { style: { marginTop: 'var(--s-4)', fontSize: 'var(--fs-sm)' } }, 'Tip: give adult profiles their own PIN too, so a child can’t simply pick an adult profile.'));
     }

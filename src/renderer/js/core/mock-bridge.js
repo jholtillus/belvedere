@@ -47,7 +47,7 @@ let progress = { l2: { position: 2400, duration: 6960, updatedAt: 1 } };
 let settings = { remote: { keymap: null, device: null }, display: { startFullscreen: true, reduceMotion: false }, updates: { channel: 'latest' } };
 let setupDone = new URLSearchParams(location.search).has('setup') ? false : true;
 let watchlist = [];
-let parental = { hasAdminPin: false, unlocked: true };
+let parental = { hasAdminPin: true, unlocked: true, matureGate: true };
 const wait = (v, ms = 120) => new Promise(r => setTimeout(() => r(structuredClone(v)), ms));
 const fail = code => { const e = new Error(code); e.code = code; return Promise.reject(e); };
 
@@ -63,6 +63,7 @@ export function createMock() {
       get: () => wait({ ...parental, ratings: { movie: ['G', 'PG', 'PG-13', 'R', 'NC-17'], tv: ['TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'] } }),
       unlock: pin => pin === '1234' ? (parental.unlocked = true, wait(true)) : fail('BAD_PIN'),
       verify: pin => pin === '1234' ? wait(true) : fail('BAD_PIN'),
+      allowMature: pin => pin === '1234' ? wait(true) : fail('BAD_PIN'),
       lock: () => { parental.unlocked = !parental.hasAdminPin; return wait(true); },
       save: p => { const { adminPin, ...rest } = p; parental = { ...parental, ...rest }; if (adminPin) parental.hasAdminPin = true; if (adminPin === '') parental.hasAdminPin = false; return wait(true); }
     },

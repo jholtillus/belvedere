@@ -279,6 +279,7 @@ const ACTIONS = [['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Ri
 const QUICK_ACTIONS = [
   ['blackout', 'Black screen', 'Press again, or any other button, to bring the picture back.'],
   ['mute', 'Mute', 'Silences every service at once. Press again for sound.'],
+  ['save', 'Save to My List', 'Adds the selected title to My List. Press again to take it off.'],
   ['hide', 'Hide title', 'Takes the selected title off Home, Discover and Search at once. Restore it under Hidden titles.']
 ];
 const actionLabel = id => (ACTIONS.find(a => a[0] === id) || QUICK_ACTIONS.find(a => a[0] === id) || [id, id])[1];
@@ -298,7 +299,7 @@ function quickPanel(map, saveMap, device) {
     await saveMap(next);
     toast(`${input.keyLabel(key)} now does ${label}.`);
   };
-  return panel('Quick buttons', 'Black screen and mute are for ads that get through, and work everywhere, streaming services included. Hide title works on Belvedere’s own screens.',
+  return panel('Quick buttons', 'Black screen and mute are for ads that get through, and work everywhere, streaming services included. Save to My List and Hide title work on Belvedere’s own screens.',
     h('div.list', QUICK_ACTIONS.map(([action, label, hint]) => listRow(label, hint,
       h('div.key-list', (map[action] || []).length ? map[action].map(k => h('kbd', input.keyLabel(k))) : h('span.muted', 'Not set')),
       btn('Assign button', { cls: 'sm', onClick: () => assign(action, label) }),

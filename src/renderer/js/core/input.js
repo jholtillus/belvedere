@@ -9,6 +9,7 @@ const DEFAULT_KEYMAP = {
   select: ['Enter', 'NumpadEnter', ' '], back: ['Escape', 'Backspace', 'BrowserBack', 'GoBack'],
   home: ['BrowserHome', 'Home'], playPause: ['MediaPlayPause', 'k'], menu: ['ContextMenu', 'm'],
   blackout: ['F7', 'Pad6'], mute: ['F8', 'Pad7'], // quick buttons; "PadN" is controller button N
+  save: ['F6', 'Pad5'],                            // Save to My List (RB)
   hide: ['F9', 'Pad3']                             // Hide title (Y)
 };
 

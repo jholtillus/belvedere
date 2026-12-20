@@ -7,6 +7,7 @@ import { segmented, chip, choice } from '../components/controls.js';
 import { openFilters, defaultFilters, familyCap, activeCount, SORTS } from '../components/filters.js';
 import * as input from '../core/input.js';
 import * as router from '../core/router.js';
+import * as focus from '../core/focus.js';
 
 let saved = null; // filters persist while the app is open
 let savedServices = null; // the signed-in services when they were saved
@@ -167,10 +168,11 @@ export async function render(el, params = {}) {
       status.replaceChildren();
       if (reset && !items.length) status.replaceChildren(h('div.empty', icon('filter'), h('h3', 'No matches'), h('p', 'Try fewer filters, or include more services or your physical media.'), h('div.btn-row', btn('Reset filters', { cls: 'accent', onClick: () => apply(defaultFilters(f.type)) }))));
       const cards = items.map(i => card(i, { onSelect: open }));
-      const first = cards[0] || null;
       results.append(...cards);
       labelSources(items, cards, f.services);
-      footer.replaceChildren(page < totalPages ? btn('Load more', { onClick: () => { page++; params.pages = page; load(false).then(() => first && first.focus()); } }) : '');
+      // Load more moves the selection to the first new title, just below where you were.
+      footer.replaceChildren(page < totalPages ? btn('Load more', { onClick: () => { page++; params.pages = page; load(false).then(added => added && focus.focus(added)); } }) : '');
+      return cards[0] || null;
     } catch (e) {
       status.replaceChildren(h('div.empty', icon('info'), h('h3', 'Catalog unavailable'), h('p', String(e.message || e))));
     }

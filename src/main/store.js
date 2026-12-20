@@ -36,6 +36,7 @@ const DEFAULTS = {
       // Quick buttons for ads; "PadN" is controller button N (6 = LT, 7 = RT).
       blackout: ['F7', 'Pad6'],
       mute: ['F8', 'Pad7'],
+      save: ['F6', 'Pad5'],      // Save to My List (RB on the controller)
       hide: ['F9', 'Pad3']       // Hide title (Y on the controller)
     },
     device: null                 // 'remote' (Bluetooth remote) or 'xbox' (Xbox controller); chosen in setup

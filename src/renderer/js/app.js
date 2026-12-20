@@ -6,7 +6,7 @@ import { state, boot, refreshWatchlist, refreshPhysical } from './core/state.js'
 import * as router from './core/router.js';
 import * as input from './core/input.js';
 import * as focus from './core/focus.js';
-import { hideSelected } from './core/hide.js';
+import { hideSelected, saveSelected } from './core/titles.js';
 import { avatar } from './views/profiles.js';
 
 import * as profiles from './views/profiles.js';
@@ -101,6 +101,7 @@ async function start() {
     if (action === 'home' && state.profile) { router.go('home', {}, { root: true }); return true; }
     if (action === 'up' && !focus.current()) { focus.focusFirst(); return true; }
     if (action === 'hide') { hideSelected(); return true; }
+    if (action === 'save') { saveSelected(); return true; }
     return false;
   });
 

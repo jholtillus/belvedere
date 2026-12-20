@@ -1,7 +1,7 @@
 import { h, btn, fmtTime, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
-import { hiddenMessage } from '../core/hide.js';
+import { hiddenMessage, flashSaved } from '../core/titles.js';
 import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATINGS, refreshLibrary, refreshProgress, inWatchlist, toggleWatchlist, isHidden, hideFromFeed, onShelf, refreshPhysical } from '../core/state.js';
 import { openDiscEditor, openDiscList } from '../components/disc-editor.js';
 import { artwork } from '../components/card.js';
@@ -16,11 +16,13 @@ import * as router from '../core/router.js';
 // "My List" toggle shared by streaming and local titles.
 function listButton(item) {
   const b = btn(inWatchlist(item) ? 'In My List' : 'My List', { cls: 'ghost lg', icon: icon(inWatchlist(item) ? 'check' : 'plus') });
+  b.dataset.listButton = ''; // the Save to My List quick button presses this on a title's page
   b.addEventListener('click', async () => {
     const on = await toggleWatchlist(item).catch(() => null);
     if (on === null) return toast('Could not update My List.', { error: true });
     b.replaceChildren(icon(on ? 'check' : 'plus'), h('span', on ? 'In My List' : 'My List'));
     toast(on ? 'Added to My List' : 'Removed from My List');
+    flashSaved(b.closest('.view') && b.closest('.view').querySelector('.card-art'), on);
   });
   return b;
 }

@@ -260,3 +260,39 @@
 /* A dot on the Settings button when an update is waiting. */
 .update-ready .topbar [data-route="settings"] { position: relative; }
 .update-ready .topbar [data-route="settings"]::after { content: ''; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+
+/* ---------- Quick buttons on titles ---------- */
+/* Hide title: the card darkens, shrinks and pops away. */
+.card.is-leaving { animation: card-leave 480ms cubic-bezier(.4,0,.6,1) forwards; pointer-events: none; transform-origin: 50% 40%; }
+@keyframes card-leave {
+  0%   { transform: scale(1); filter: brightness(1); opacity: 1; }
+  45%  { transform: scale(.86); filter: brightness(.35); opacity: 1; }
+  72%  { transform: scale(.72); filter: brightness(.2); opacity: .95; }
+  82%  { transform: scale(.8); filter: brightness(.25); opacity: .9; }
+  100% { transform: scale(0); filter: brightness(0); opacity: 0; }
+}
+
+/* Save to My List: a gold glow for a second, and a "Saved" tag that fades. */
+.card-art.is-saved { animation: saved-glow 1100ms ease-out; }
+@keyframes saved-glow {
+  0%   { box-shadow: inset 0 0 0 1px var(--hairline), 0 0 0 0 rgba(227, 181, 74, 0); }
+  25%  { box-shadow: inset 0 0 0 2px #e3b54a, 0 0 2.25rem .5rem rgba(227, 181, 74, .62); }
+  100% { box-shadow: inset 0 0 0 1px var(--hairline), 0 0 0 0 rgba(227, 181, 74, 0); }
+}
+.saved-tag {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 2;
+  display: inline-flex; align-items: center; gap: var(--s-2); padding: .45rem .95rem; border-radius: 999px;
+  background: rgba(11, 15, 21, .82); color: #f0c766; font-weight: 640; font-size: var(--fs-md); letter-spacing: .04em;
+  box-shadow: 0 0 0 1px rgba(227, 181, 74, .55), 0 .5rem 1.5rem rgba(0, 0, 0, .45);
+  animation: saved-tag 3600ms ease forwards; pointer-events: none; white-space: nowrap;
+}
+.saved-tag svg { width: 1.1rem; height: 1.1rem; }
+.card-art.is-unsaved .saved-tag { color: var(--text-2); box-shadow: 0 0 0 1px var(--hairline), 0 .5rem 1.5rem rgba(0, 0, 0, .45); }
+@keyframes saved-tag {
+  0%   { opacity: 0; transform: scale(.85); }
+  8%   { opacity: 1; transform: scale(1.04); }
+  14%  { transform: scale(1); }
+  72%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+.reduce-motion .card-art.is-saved, .reduce-motion .saved-tag { animation: none; }

@@ -221,21 +221,16 @@ async function streamingSection(body, repaint) {
   };
   checkHere();
 
-  const regionPanel = panel('Region', `Some audio tracks and titles only appear when a service is opened from another country. Mark those services here and run your VPN app alongside Belvedere; before opening them, Belvedere checks the connection is in ${regionName} and tells you if it isn’t.`,
+  const wg = t.mode === 'wireguard';
+  const regionPanel = panel('Region', `Some audio tracks and titles only appear when a service is opened from another country. Mark only those services; every other service connects directly, as it would without a VPN.`,
     h('div.list',
       listRow('Country', null, countryChips),
-      listRow('Current connection', 'Belvedere’s connection right now.', h('span.region-here', here), btn('Check', { cls: 'sm', icon: icon('refresh'), onClick: checkHere }))),
-    h('div.section-label', { style: { marginTop: 'var(--s-6)', marginBottom: 'var(--s-3)' } }, `Services that should open in ${regionName}`),
+      listRow('Current connection', 'Belvedere’s connection right now, for services that aren’t marked.', h('span.region-here', here), btn('Check', { cls: 'sm', icon: icon('refresh'), onClick: checkHere }))),
+    h('div.section-label', { style: { marginTop: 'var(--s-6)', marginBottom: 'var(--s-3)' } }, `Services that open in ${regionName}`),
     serviceChips);
 
-  const surfsharkPanel = panel('Running Surfshark alongside Belvedere', 'Set this up once. Surfshark then carries only Belvedere’s traffic, and the rest of the PC keeps its normal connection.',
-    h('ol.steps',
-      h('li', 'Install the Surfshark app for Windows and sign in.'),
-      h('li', 'In Surfshark, open Settings → VPN settings → Bypasser. Turn on Route via VPN, choose Select apps, and add Belvedere.'),
-      h('li', `Connect to a server in ${regionName} when you want those services, and disconnect when you don’t. Belvedere does not need restarting.`)),
-    h('p.setup-note', { style: { marginTop: 'var(--s-4)', fontSize: 'var(--fs-sm)' } }, `While Surfshark is connected, every service in Belvedere opens from ${regionName}, not only the marked ones. To route only the marked services, use the built-in connection below.`));
-
-  // Advanced: Belvedere routes the marked services itself through a WireGuard file.
+  // Recommended: Belvedere routes the marked services itself through a WireGuard
+  // file from the VPN account; the Surfshark app isn't needed for Belvedere.
   const result = h('p.setup-result', { style: { marginTop: 'var(--s-4)' } }, t.running ? 'Connected.' : '');
   const test = async () => {
     result.className = 'setup-result'; result.textContent = 'Connecting…';
@@ -249,23 +244,31 @@ async function streamingSection(body, repaint) {
     try { const next = await api.tunnel.import(t.name); if (next) { toast('Connection saved'); repaint(); } }
     catch (e) { toast(tunnelError(e), { error: true }); }
   };
-  const wg = t.mode === 'wireguard';
   const setMode = async on => { try { await api.tunnel.setMode(on ? 'wireguard' : 'app'); } catch (e) { toast(errMsg(e), { error: true }); } repaint(); };
-  const advancedPanel = panel('Built-in connection (advanced)', 'Instead of the Surfshark app, Belvedere can route only the marked services through a WireGuard server file. Nothing else on the PC, and no other service, is affected.',
-    h('div.list',
-      listRow('Use the built-in connection', wg ? 'On: the marked services use the WireGuard file below.' : 'Off: Belvedere uses whatever connection the PC has.', toggle(wg, setMode, 'Use the built-in connection')),
-      wg && t.configured ? listRow('WireGuard file', t.endpoint, btn('Test', { cls: 'sm', icon: icon('globe'), onClick: test }), btn('Replace…', { cls: 'sm ghost', onClick: importFile }),
+  const routedPanel = panel('VPN for marked services only', `Recommended. Belvedere sends only the marked services through Surfshark, and every other service (Netflix included) uses your normal connection. Set this up once:`,
+    h('ol.steps',
+      h('li', 'Sign in to your Surfshark account in a web browser and open VPN → Manual setup → Desktop or mobile → WireGuard.'),
+      h('li', `Choose “I don’t have a key pair”, generate one, then pick a location in ${regionName} and download its .conf file.`),
+      h('li', 'Import the file below, turn this on and choose Test.'),
+      h('li', 'In the Surfshark app on this PC, remove Belvedere from Bypasser’s Route via VPN list. The app can stay connected for other things.')),
+    h('div.list', { style: { marginTop: 'var(--s-5)' } },
+      listRow('Send only marked services through the VPN', wg ? `On: marked services use the WireGuard file; the rest connect directly.` : 'Off: Belvedere uses whatever connection the PC gives it.', toggle(wg, setMode, 'Send only marked services through the VPN')),
+      t.configured ? listRow('WireGuard file', t.endpoint, wg ? btn('Test', { cls: 'sm', icon: icon('globe'), onClick: test }) : null, btn('Replace…', { cls: 'sm ghost', onClick: importFile }),
         btn('Remove', { cls: 'sm ghost', icon: icon('trash'), onClick: async () => {
           if (await confirm({ title: 'Remove the WireGuard file?', message: 'Belvedere goes back to using the PC’s own connection.', okLabel: 'Remove', danger: true })) { await api.tunnel.remove().catch(e => toast(errMsg(e), { error: true })); repaint(); }
-        } })) : null,
-      wg && !t.configured ? listRow('WireGuard file', 'In your Surfshark account online: VPN → Manual setup → Desktop or mobile → WireGuard. Choose a location and download the .conf file.',
-        btn('Import…', { cls: 'sm accent', icon: icon('folder'), onClick: importFile })) : null),
+        } })) : listRow('WireGuard file', 'The .conf file from step 2. Keep it private: it works like a password for your VPN account.',
+        btn('Import…', { cls: 'sm accent', icon: icon('folder'), onClick: importFile }))),
     wg ? result : null,
-    wg && !t.available ? h('p.setup-result.error', { style: { marginTop: 'var(--s-4)' } }, TUNNEL_ERRORS.TUNNEL_MISSING) : null);
+    !t.available ? h('p.setup-result.error', { style: { marginTop: 'var(--s-4)' } }, TUNNEL_ERRORS.TUNNEL_MISSING) : null);
+
+  const surfsharkPanel = panel('Alternative: the Surfshark app for all of Belvedere', 'Simpler, but while Surfshark is connected every service in Belvedere opens from that country, and Netflix in particular blocks VPN connections or asks you to verify your sign-in.',
+    h('ol.steps',
+      h('li', 'In Surfshark, open Settings → VPN settings → Bypasser. Turn on Route via VPN, choose Select apps, and add Belvedere.'),
+      h('li', `Connect to a server in ${regionName} when you want the marked services, and disconnect before opening the others.`)));
 
   body.append(...[
     panel('Ad reduction', 'Blocks most ad and tracking requests inside the chosen services, using the filter lists popular ad blockers use. Ads built into the video stream itself, common on Tubi, Pluto TV and ad-supported plans, cannot be removed this way. If a service stops working, switch it off here.', adChips),
-    regionPanel, wg ? null : surfsharkPanel, advancedPanel].filter(Boolean));
+    regionPanel, routedPanel, wg ? null : surfsharkPanel].filter(Boolean));
 }
 
 // ---------- Remote ----------

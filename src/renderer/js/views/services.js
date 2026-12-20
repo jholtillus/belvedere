@@ -43,7 +43,7 @@ async function regionPrompt(id, code) {
   if (code.startsWith('REGION_AWAY')) {
     return choose({
       title: `${name} would open from ${countryName(at)}`,
-      message: `Surfshark is routing Belvedere through ${countryName(at)}. ${name} treats that as a new device or a location outside your household and asks you to verify your sign-in. Disconnect Surfshark, then choose Try again.`,
+      message: `Surfshark is routing all of Belvedere through ${countryName(at)}. ${name} blocks VPN connections or treats them as a new device and asks you to verify your sign-in. Disconnect Surfshark, or set it up for marked services only (Settings → Streaming), then choose Try again.`,
       options
     });
   }

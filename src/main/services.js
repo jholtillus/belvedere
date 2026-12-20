@@ -76,12 +76,13 @@ async function prepare(id, { skipRegionCheck = false } = {}) {
   return ses;
 }
 
-// Only when Surfshark is in use for some service (app mode with services
-// marked for a region) and the service has an account to protect.
+// Only when a VPN is in use for some service (services marked for a region)
+// and the service has an account to protect. In the per-service mode this
+// catches the Surfshark app still routing all of Belvedere.
 function awayCheckApplies(id) {
   const t = store.get('tunnel') || {};
   const svc = byId(id);
-  return Boolean(svc && !svc.free && (t.mode || 'app') === 'app' && (t.services || []).length);
+  return Boolean(svc && !svc.free && (t.services || []).length);
 }
 
 async function detectSignedIn(service) {
@@ -228,7 +229,7 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   const direct = !url && item ? await deeplinks.resolve(id, ses, { ...item, language: store.get('catalog').language }) : null;
   const target = url || direct || (title ? svc.search + encodeURIComponent(title) : svc.home);
   playback = openWindow(id, target, { fullscreen: true, parent });
-  if (!url && !direct && item) deeplinks.inPage(id, playback.webContents, item); // Prime Video: on to the title's page
+  if (!url && !direct && item) deeplinks.inPage(id, playback.webContents, item); // on from the search to the title's page
   playback.on('closed', () => { playback = null; sessionFor(id).cookies.flushStore().catch(() => {}); if (parent && !parent.isDestroyed()) parent.focus(); });
   return true;
 }

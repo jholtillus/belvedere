@@ -41,7 +41,7 @@ npm run dist       # build the Windows installer into dist/
 
 ## Before you ship
 
-1. **Update feed.** Releases are published to `jholtillus/belvedere` (`package.json → build.publish`). The in-app updater reads releases without signing in, so the repository must be public, or releases must go to a separate public repository. `npm run publish` (with `GH_TOKEN` set) uploads a draft release; publish it on GitHub to make it available.
+1. **Update feed.** Releases are published to the public `jholtillus/belvedere` repository (`package.json → build.publish`, `releaseType: release`), which the in-app updater reads without signing in. `npm run publish` (with `GH_TOKEN` set) builds the installer and publishes the release; see **Releasing an update** below.
 2. **DRM signing.** Netflix limits picture quality (and may refuse playback) in a player that isn't VMP-signed. When running from source (`npm start`), sign the development Electron once with `npm run sign:dev` (needs the castlabs EVS setup below; run it again after `npm ci`). Belvedere's Services screen notes when the player isn't signed.
    **Installed app.** Netflix, Disney+, HBO Max and others require Widevine. The castlabs Electron build ships it, but for full-quality playback the packaged app must be VMP-signed with castlabs EVS (free account). Install it once and `npm run dist` signs automatically through `build/evs-sign.js`:
    ```bash
@@ -50,6 +50,15 @@ npm run dist       # build the Windows installer into dist/
    ```
    Without signing, the build still completes with a warning, and some services cap resolution or refuse playback. Set `REQUIRE_EVS=1` to make a missing signature fail the build.
 3. **Icon.** `build/icon.png` is a placeholder mark; replace it with your own 512×512 PNG.
+
+## Releasing an update
+
+Built on the Windows PC, from the repository folder:
+
+1. `git pull`, then `npm ci` (installs the exact dependencies; run `npm run sign:dev` again afterwards if you also use `npm start`).
+2. Make sure `package.json` has a new `version` (each release needs a higher one than the last).
+3. With `GH_TOKEN` set to a GitHub token that can write to the repository's contents: `npm run publish`. This builds `dist\Belvedere Setup <version>.exe`, VMP-signs it, and publishes it as a GitHub release.
+4. In the installed app: **Settings → Updates → Check for updates**, then **Download** and **Restart to update**.
 
 ## Known limits
 

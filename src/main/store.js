@@ -9,7 +9,7 @@ const DEFAULTS = {
   setupComplete: false,
   activeProfileId: null,
   profiles: [
-    { id: 'p-main', name: 'Main', color: '#6EA8FE', kind: 'adult', maxMovieRating: 'NC-17', maxTvRating: 'TV-MA', pinHash: null, blockedServices: [], allowLocalUnrated: true },
+    { id: 'p-main', name: 'Main', color: '#D4B07A', kind: 'adult', maxMovieRating: 'NC-17', maxTvRating: 'TV-MA', pinHash: null, blockedServices: [], allowLocalUnrated: true },
     { id: 'p-kids', name: 'Kids', color: '#F2B872', kind: 'kids', maxMovieRating: 'PG', maxTvRating: 'TV-Y7', pinHash: null, blockedServices: [], allowLocalUnrated: false }
   ],
   parental: {
@@ -34,7 +34,7 @@ const DEFAULTS = {
   // Per-service ad reduction; on by default for the ad-supported services.
   streaming: { adReduction: { tubi: true, pluto: true, youtube: true } },
   // Region connection (WireGuard config, e.g. a Surfshark server) and the services routed through it.
-  tunnel: { configured: false, name: 'Italy', endpoint: null, services: [] },
+  tunnel: { mode: 'app', country: 'IT', configured: false, name: 'Italy', endpoint: null, services: [] },
   display: { startFullscreen: true, reduceMotion: false },
   updates: { channel: 'latest', lastChecked: null }
 };

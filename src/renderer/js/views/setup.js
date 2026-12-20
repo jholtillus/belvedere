@@ -1,6 +1,6 @@
 // First-run setup guide. Every step can be skipped and revisited from Settings → About.
 import { h, btn } from '../core/dom.js';
-import { icon } from '../core/icons.js';
+import { icon, ornament } from '../core/icons.js';
 import { api, isMock } from '../core/bridge.js';
 import { state, refreshServices, refreshLibrary } from '../core/state.js';
 import { toast } from '../core/ui.js';
@@ -10,6 +10,7 @@ import * as router from '../core/router.js';
 import { editProfile, askNewPin } from './settings.js';
 import { deviceChoice, PAIR_REMOTE, PAIR_XBOX } from '../components/controller.js';
 import { avatar } from './profiles.js';
+import { signInFlow } from './services.js';
 
 export const chrome = false;
 
@@ -80,7 +81,7 @@ const STEPS = [
   },
   {
     id: 'services', title: 'Sign in to your services',
-    lede: 'Choose Sign in, log in with your usual account in the window that opens, then close that window. Logins are stored only on this PC. If one still shows Not signed in, mark it on the Services page later.',
+    lede: 'Choose Sign in, log in with your usual account in the window that opens, then close that window. Logins are stored only on this PC. For services that don’t report sign-in, Belvedere will ask you to confirm.',
     body: async () => {
       const list = h('div.setup-services', { 'data-nav-group': '' });
       const paint = async () => {
@@ -88,7 +89,7 @@ const STEPS = [
         list.replaceChildren(...state.services.map(s => h('div.setup-service',
           h('span.service-mark', { style: { background: s.color } }, s.name.slice(0, 1)),
           h('div.label', h('strong', s.name), h('span', { class: s.signedIn ? 'status ok' : 'status' }, s.free ? 'Free · no account needed' : s.signedIn ? 'Signed in' : 'Not signed in')),
-          s.signedIn ? null : btn('Sign in', { cls: 'sm', onClick: async () => { toast(`Close the ${s.name} window when you’ve signed in.`); state.services = await api.services.signIn(s.id); paint(); } }))));
+          s.signedIn ? null : btn('Sign in', { cls: 'sm', onClick: async () => { await signInFlow(s); paint(); } }))));
       };
       await paint();
       return list;
@@ -180,6 +181,7 @@ export async function render(el, params) {
         h('div.setup-progress', STEPS.map((s, i) => h('span', { class: i < index ? 'done' : i === index ? 'current' : '' }))),
         h('span.setup-count', `Step ${index + 1} of ${STEPS.length}`)),
       h('h1', step.title),
+      ornament(),
       h('p.setup-lede', step.lede),
       h('div.setup-body', body),
       h('footer.setup-foot', { 'data-nav-group': '' },

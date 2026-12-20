@@ -47,7 +47,9 @@ function sessionFor(id) {
 const adReductionOn = id => Boolean(store.get('streaming').adReduction[id]);
 
 // Applies ad reduction and the region route to a service's session before it opens.
-async function prepare(id) {
+// For a service marked for a region, also confirms the connection's country
+// (unless the caller already chose to open it anyway).
+async function prepare(id, { skipRegionCheck = false } = {}) {
   const ses = sessionFor(id);
   await adblock.set(ses, adReductionOn(id)).catch(() => false); // filters unavailable offline: open anyway
   if (tunnel.routes(id)) {
@@ -57,6 +59,12 @@ async function prepare(id) {
     await ses.setProxy({ mode: 'direct' });
   }
   await ses.closeAllConnections();
+  const want = tunnel.expects(id);
+  if (want && !skipRegionCheck) {
+    const here = await tunnel.where(ses).catch(() => null);
+    if (!here || !here.country) throw new Error('REGION_CHECK_FAILED');
+    if (here.country !== want) throw new Error(`REGION_MISMATCH:${here.country}`);
+  }
   return ses;
 }
 
@@ -70,7 +78,7 @@ async function list() {
   const saved = store.get('services');
   return Promise.all(SERVICES.map(async svc => {
     const cfg = saved[svc.id] || {};
-    const extras = { adReduction: adReductionOn(svc.id), routed: tunnel.routes(svc.id) };
+    const extras = { adReduction: adReductionOn(svc.id), routed: tunnel.routes(svc.id), region: tunnel.expects(svc.id) };
     // Free services (Tubi, Pluto TV) play without an account, so they count as ready.
     if (svc.free) return { ...svc, ...extras, enabled: true, signedIn: true, detection: 'free' };
     const detected = await detectSignedIn(svc).catch(() => null);
@@ -94,7 +102,7 @@ function setAdReduction(id, on) {
 function openWindow(id, url, { fullscreen, parent }) {
   const partition = `persist:svc-${id}`;
   const webPreferences = { partition, contextIsolation: true, sandbox: true, plugins: true, preload: PRELOAD };
-  const win = new BrowserWindow({ parent, fullscreen, backgroundColor: '#0B0D11', autoHideMenuBar: true, show: false, webPreferences });
+  const win = new BrowserWindow({ parent, fullscreen, backgroundColor: '#110F0C', autoHideMenuBar: true, show: false, webPreferences });
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !keyHandler) return;
     // Backspace and printable keys belong to the site (search boxes, sign-in forms).
@@ -117,7 +125,7 @@ function goBack(win, closeNow) {
 
 async function signIn(id, parent) {
   const svc = byId(id);
-  await prepare(id);
+  await prepare(id, { skipRegionCheck: true });
   return new Promise(resolve => {
     const win = openWindow(id, svc.login, { fullscreen: false, parent });
     win.setSize(1100, 800); win.center();
@@ -133,11 +141,11 @@ async function signOut(id) {
   return configure(id, { signedInOverride: false });
 }
 
-async function launch(id, { query, url } = {}, parent) {
+async function launch(id, { query, url, skipRegionCheck } = {}, parent) {
   const svc = byId(id);
   const target = url || (query ? svc.search + encodeURIComponent(query) : svc.home);
   if (playback && !playback.isDestroyed()) playback.close();
-  await prepare(id);
+  await prepare(id, { skipRegionCheck });
   playback = openWindow(id, target, { fullscreen: true, parent });
   playback.on('closed', () => { playback = null; if (parent && !parent.isDestroyed()) parent.focus(); });
   return true;
@@ -156,9 +164,15 @@ function pressKey(wc, { keyCode, char, modifiers = [] }) {
   wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
 }
 
+// Other embedded pages (the content-review panel) can join the controller bridge
+// with their own Back / Home behaviour.
+const extraTargets = new Map(); // partition -> { back(wc), home(wc) }
+function addPadTarget(partition, handlers) { extraTargets.set(partition, handlers); }
+const extraFor = wc => { for (const [p, hnd] of extraTargets) if (wc.session === session.fromPartition(p)) return hnd; return null; };
+
 function registerPadBridge() {
   const padEnabled = () => store.get('remote').device === 'xbox';
-  const isService = wc => SERVICES.some(s => wc.session === session.fromPartition(`persist:svc-${s.id}`));
+  const isService = wc => SERVICES.some(s => wc.session === session.fromPartition(`persist:svc-${s.id}`)) || Boolean(extraFor(wc));
   ipcMain.handle('pad:config', event => ({ enabled: isService(event.sender) && padEnabled() }));
   ipcMain.on('pad:pointer', (event, x, y) => {
     if (!isService(event.sender) || !padEnabled()) return;
@@ -171,6 +185,8 @@ function registerPadBridge() {
   ipcMain.on('pad:action', (event, action, x, y) => {
     if (!isService(event.sender) || !padEnabled()) return;
     const wc = event.sender;
+    const extra = extraFor(wc);
+    if (extra && (action === 'back' || action === 'home')) return extra[action](wc);
     const win = BrowserWindow.fromWebContents(wc);
     if (!win) return;
     if (action === 'back') return goBack(win, false);
@@ -186,4 +202,7 @@ function registerPadBridge() {
   });
 }
 
-module.exports = { SERVICES, list, configure, setAdReduction, signIn, signOut, launch, registerPadBridge, setKeyHandler: fn => { keyHandler = fn; } };
+module.exports = {
+  SERVICES, list, configure, setAdReduction, signIn, signOut, launch, registerPadBridge, addPadTarget,
+  ALLOWED_PERMISSIONS, PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
+};

@@ -5,6 +5,7 @@ import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATING
 import { artwork } from '../components/card.js';
 import { pinPrompt, toast, openOverlay } from '../core/ui.js';
 import { openService } from './services.js';
+import { reviewButtons } from '../components/reviews.js';
 import { choice } from '../components/controls.js';
 import * as router from '../core/router.js';
 
@@ -78,7 +79,9 @@ async function streamDetails(el, item) {
           d.overview ? h('p', d.overview) : null,
           actions,
           allowed ? h('div.section-label', 'Where to watch') : null,
-          allowed ? offersBlock(d) : null)));
+          allowed ? offersBlock(d) : null,
+          h('div.section-label', 'Content reviews'),
+          reviewButtons(d))));
     requestAnimationFrame(() => (el.querySelector('[data-nav-autofocus]') || el.querySelector('[data-nav]'))?.focus());
   };
   paint();
@@ -136,6 +139,8 @@ function localDetails(el, item) {
         meta.overview ? h('p', meta.overview) : null,
         !isShow && item.path ? h('p.file-path', item.offline ? `${item.path} (drive not connected)` : item.path) : null,
         actions,
+        h('div.section-label', 'Content reviews'),
+        reviewButtons({ ...item, year: item.year || meta.year }),
         isShow && allowed ? h('div.section-label', 'Episodes') : null,
         isShow && allowed ? h('div.episode-list', { 'data-nav-group': '' }, item.episodes.map(ep => {
           const p = state.progress[ep.id];

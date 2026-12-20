@@ -15,7 +15,7 @@ const SECTIONS = [
   ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
 ];
 const OPEN_SECTIONS = new Set(['remote', 'updates', 'about']);
-const COLORS = ['#7EB0FF', '#B59CFF', '#F2B872', '#6FD6A0', '#FF8A80', '#7FD4E8'];
+const COLORS = ['#D4B07A', '#D98E6E', '#A9C79E', '#9FB6C9', '#D7A3A8', '#E2BA62'];
 
 const panel = (title, desc, ...body) => h('section.panel', h('div.panel-head', h('div', h('h3', title), desc ? h('p', desc) : null)), ...body);
 const listRow = (label, sub, ...controls) => h('div.list-row', { 'data-nav-group': '' }, h('div.label', h('strong', label), sub ? h('span', sub) : null), ...controls);
@@ -160,6 +160,8 @@ const TUNNEL_ERRORS = {
 };
 export const tunnelError = e => TUNNEL_ERRORS[e.code] || (e.code === 'ADMIN_LOCKED' ? errMsg(e) : 'The connection could not be reached. Try another server file, or check the internet connection.');
 
+const REGION_COUNTRIES = ['IT', 'GB', 'US', 'FR', 'ES', 'DE', 'JP'];
+
 async function streamingSection(body, repaint) {
   await refreshServices();
   const t = await api.tunnel.status();
@@ -169,48 +171,71 @@ async function streamingSection(body, repaint) {
     try { state.services = await api.services.setAdReduction(s.id, on); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
   }, { color: s.color })));
 
+  const regionName = countryName(t.country);
+  const serviceChips = h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, t.services.includes(s.id), async on => {
+    const ids = on ? [...t.services, s.id] : t.services.filter(x => x !== s.id);
+    try { Object.assign(t, await api.tunnel.setServices(ids)); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
+  }, { color: s.color })));
+  const countryChips = h('div.chip-set', { 'data-nav-group': '' }, REGION_COUNTRIES.map(code => chip(countryName(code), code === t.country, async () => {
+    try { await api.tunnel.setCountry(code); } catch (e) { toast(errMsg(e), { error: true }); }
+    repaint();
+  })));
+
+  const here = h('span', 'Checking…');
+  const checkHere = async () => {
+    here.textContent = 'Checking…';
+    try {
+      const r = await api.tunnel.where();
+      here.textContent = r.country ? `${countryName(r.country)}${r.country === t.country ? ' ✓' : ''}` : 'Unknown';
+    } catch { here.textContent = 'Could not check (offline?)'; }
+  };
+  checkHere();
+
+  const regionPanel = panel('Region', `Some audio tracks and titles only appear when a service is opened from another country. Mark those services here and run your VPN app alongside Belvedere; before opening them, Belvedere checks the connection is in ${regionName} and tells you if it isn’t.`,
+    h('div.list',
+      listRow('Country', null, countryChips),
+      listRow('Current connection', 'Belvedere’s connection right now.', h('span.region-here', here), btn('Check', { cls: 'sm', icon: icon('refresh'), onClick: checkHere }))),
+    h('div.section-label', { style: { marginTop: 'var(--s-6)', marginBottom: 'var(--s-3)' } }, `Services that should open in ${regionName}`),
+    serviceChips);
+
+  const surfsharkPanel = panel('Running Surfshark alongside Belvedere', 'Set this up once. Surfshark then carries only Belvedere’s traffic, and the rest of the PC keeps its normal connection.',
+    h('ol.steps',
+      h('li', 'Install the Surfshark app for Windows and sign in.'),
+      h('li', 'In Surfshark, open Settings → VPN settings → Bypasser. Turn on Route via VPN, choose Select apps, and add Belvedere.'),
+      h('li', `Connect to a server in ${regionName} when you want those services, and disconnect when you don’t. Belvedere does not need restarting.`)),
+    h('p.setup-note', { style: { marginTop: 'var(--s-4)', fontSize: 'var(--fs-sm)' } }, `While Surfshark is connected, every service in Belvedere opens from ${regionName}, not only the marked ones. To route only the marked services, use the built-in connection below.`));
+
+  // Advanced: Belvedere routes the marked services itself through a WireGuard file.
   const result = h('p.setup-result', { style: { marginTop: 'var(--s-4)' } }, t.running ? 'Connected.' : '');
   const test = async () => {
     result.className = 'setup-result'; result.textContent = 'Connecting…';
     try {
       const r = await api.tunnel.test();
-      result.textContent = r.country ? `Connected. Services using it appear to be in ${countryName(r.country)}.` : 'Connected.';
+      result.textContent = r.country ? `Connected. Marked services open in ${countryName(r.country)}.` : 'Connected.';
       result.className = 'setup-result ok';
     } catch (e) { result.textContent = tunnelError(e); result.className = 'setup-result error'; }
   };
   const importFile = async () => {
-    try { const next = await api.tunnel.import(nameInput.value); if (next) { toast('Connection saved'); repaint(); } }
+    try { const next = await api.tunnel.import(t.name); if (next) { toast('Connection saved'); repaint(); } }
     catch (e) { toast(tunnelError(e), { error: true }); }
   };
-  const nameInput = h('input.input', { value: t.name || 'Italy', maxlength: 30, 'data-nav': '', style: { width: '14rem' }, 'aria-label': 'Connection name' });
-  nameInput.addEventListener('change', () => api.tunnel.setName(nameInput.value).catch(() => {}));
+  const wg = t.mode === 'wireguard';
+  const setMode = async on => { try { await api.tunnel.setMode(on ? 'wireguard' : 'app'); } catch (e) { toast(errMsg(e), { error: true }); } repaint(); };
+  const advancedPanel = panel('Built-in connection (advanced)', 'Instead of the Surfshark app, Belvedere can route only the marked services through a WireGuard server file. Nothing else on the PC, and no other service, is affected.',
+    h('div.list',
+      listRow('Use the built-in connection', wg ? 'On: the marked services use the WireGuard file below.' : 'Off: Belvedere uses whatever connection the PC has.', toggle(wg, setMode, 'Use the built-in connection')),
+      wg && t.configured ? listRow('WireGuard file', t.endpoint, btn('Test', { cls: 'sm', icon: icon('globe'), onClick: test }), btn('Replace…', { cls: 'sm ghost', onClick: importFile }),
+        btn('Remove', { cls: 'sm ghost', icon: icon('trash'), onClick: async () => {
+          if (await confirm({ title: 'Remove the WireGuard file?', message: 'Belvedere goes back to using the PC’s own connection.', okLabel: 'Remove', danger: true })) { await api.tunnel.remove().catch(e => toast(errMsg(e), { error: true })); repaint(); }
+        } })) : null,
+      wg && !t.configured ? listRow('WireGuard file', 'In your Surfshark account online: VPN → Manual setup → Desktop or mobile → WireGuard. Choose a location and download the .conf file.',
+        btn('Import…', { cls: 'sm accent', icon: icon('folder'), onClick: importFile })) : null),
+    wg ? result : null,
+    wg && !t.available ? h('p.setup-result.error', { style: { marginTop: 'var(--s-4)' } }, TUNNEL_ERRORS.TUNNEL_MISSING) : null);
 
-  const regionPanel = t.configured
-    ? panel('Region connection', `Routes the services you choose through your VPN server (${t.endpoint}), so they open as if you were there. The rest of this PC is not affected.`,
-        h('div.list',
-          listRow('Name', 'Shown on the Services page.', nameInput),
-          listRow('Connection', t.endpoint, btn('Test', { cls: 'sm', icon: icon('globe'), onClick: test }), btn('Replace file…', { cls: 'sm ghost', onClick: importFile }),
-            btn('Remove', { cls: 'sm ghost', icon: icon('trash'), onClick: async () => {
-              if (await confirm({ title: 'Remove the region connection?', message: 'Services that use it will open directly again.', okLabel: 'Remove', danger: true })) { await api.tunnel.remove().catch(e => toast(errMsg(e), { error: true })); repaint(); }
-            } }))),
-        result,
-        h('div.section-label', { style: { marginTop: 'var(--s-6)', marginBottom: 'var(--s-3)' } }, `Services that use ${t.name || 'this connection'}`),
-        h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, t.services.includes(s.id), async on => {
-          const ids = on ? [...t.services, s.id] : t.services.filter(x => x !== s.id);
-          try { Object.assign(t, await api.tunnel.setServices(ids)); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
-        }, { color: s.color }))))
-    : panel('Region connection', 'Open chosen services through a VPN server in another country, for example Italy for Italian audio tracks, without changing the rest of this PC’s network. Works with any WireGuard VPN, including Surfshark.',
-        h('ol.steps',
-          h('li', 'In your Surfshark account online, open VPN → Manual setup → Desktop or mobile → WireGuard.'),
-          h('li', 'Generate a key pair if asked, choose a server location such as Italy, and download the configuration file.'),
-          h('li', 'Name the connection below, then choose Import WireGuard file and select the downloaded .conf file.')),
-        h('div.btn-row', { 'data-nav-group': '', style: { marginTop: 'var(--s-5)', alignItems: 'center' } }, nameInput,
-          btn('Import WireGuard file…', { cls: 'accent', icon: icon('folder'), onClick: importFile })),
-        t.available ? null : h('p.setup-result.error', { style: { marginTop: 'var(--s-4)' } }, TUNNEL_ERRORS.TUNNEL_MISSING));
-
-  body.append(
+  body.append(...[
     panel('Ad reduction', 'Blocks most ad and tracking requests inside the chosen services, using the filter lists popular ad blockers use. Ads built into the video stream itself, common on Tubi, Pluto TV and ad-supported plans, cannot be removed this way. If a service stops working, switch it off here.', adChips),
-    regionPanel);
+    regionPanel, wg ? null : surfsharkPanel, advancedPanel].filter(Boolean));
 }
 
 // ---------- Remote ----------

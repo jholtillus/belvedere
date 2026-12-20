@@ -20,13 +20,14 @@ npm run dist       # build the Windows installer into dist/
 
 | Area | How it works |
 | --- | --- |
-| **Streaming services** | Netflix, Disney+, Max, Prime Video, Hulu, Apple TV+, Peacock, Paramount+ and YouTube, plus the free services Tubi and Pluto TV, which need no account. Sign in once from **Services**; logins are kept in a persistent, sandboxed browser partition. Signed-in services feed Home ("Popular on …") and Discover. Titles open on the service full screen; the remote's Back button closes them. |
+| **Streaming services** | Netflix, Disney+, Max, Prime Video, Hulu, Apple TV+, Peacock, Paramount+ and YouTube, plus the free services Tubi and Pluto TV, which need no account. Sign in once from **Services**; logins are kept in a persistent, sandboxed browser partition. Disney+, Max, Peacock and Paramount+ don't expose a sign-in signal, so Belvedere asks you to confirm when their window closes. Signed-in services feed Home ("Popular on …") and Discover. Titles open on the service full screen; the remote's Back button closes them. |
 | **Catalog and filters** | Titles, artwork and "where to watch" come from TMDB, whose availability data is supplied by JustWatch. Filters: services, price type (subscription, free, ads, rent, buy), genres, release years, minimum score, runtime, age rating and sort. Add a free TMDB key under **Settings → Catalog**. |
 | **Local files** | Add folders under **Settings → Library**. `Title (2016).mp4` is read as a movie, `Show S01E02.mkv` as an episode. Sidecar `.vtt`/`.srt` subtitles and `.jpg` posters are picked up. Playback resumes where you stopped. |
 | **Controller** | Choose **Bluetooth remote** or **Xbox controller** in the setup guide or **Settings → Remote**. Remotes pair with Windows as a keyboard; arrow keys, Enter, Back/Escape and media keys work out of the box, and any extra button can be mapped. With the Xbox controller, streaming services get an on-screen pointer (left stick, A to click), scrolling (right stick), arrow keys (D-pad), X play/pause, Y full screen, B back and View to close. |
 | **Parental controls** | Profiles with movie and TV rating limits, per-profile service access, an optional 6-digit profile PIN, and a 4-digit admin PIN that locks settings and can unlock a single title. |
 | **Ad reduction** | **Settings → Streaming**: per-service blocking of ad and tracking requests with the Ghostery engine and the EasyList family of filter lists. On by default for Tubi, Pluto TV and YouTube. Ads built into the video stream cannot be removed. |
-| **Region connection** | **Settings → Streaming**: import a WireGuard file from any WireGuard VPN (for example Surfshark's manual setup) and choose which services use it, for example Italy for Italian audio tracks. Only those services go through the VPN; the rest of the PC is unaffected. If the connection cannot start, the service does not open rather than opening directly. Uses [wireproxy](https://github.com/pufferffish/wireproxy) (ISC licence), downloaded and checksum-verified by `scripts/fetch-wireproxy.js` during `npm install` and `npm run dist`. |
+| **Region** | **Settings → Streaming**: mark the services that should open from another country (for example Italy, for Italian audio tracks) and run the Surfshark app alongside Belvedere, with Surfshark's Bypasser set to **Route via VPN** for Belvedere only. Before opening a marked service, Belvedere checks the connection's country and offers **Try again**, **Open anyway** or **Cancel** if it doesn't match. An advanced built-in option routes only the marked services through a WireGuard file, using [wireproxy](https://github.com/pufferffish/wireproxy) (ISC licence), downloaded and checksum-verified by `scripts/fetch-wireproxy.js`. |
+| **Content reviews** | Every title page has **Check Plugged In**, **Check Kids-In-Mind** and **Check Common Sense Media**. The review opens in a panel inside Belvedere (with ad reduction and controller support); Belvedere looks for the title's own review page and falls back to that site's search results when it can't find an exact match. **Open in browser** hands the page to the default browser. |
 | **Updates** | **Settings → Updates**: check, download and install happen only when you press the button. An installer `.exe` can also be installed from a file for offline machines. |
 | **First-run guide** | An eight-step setup guide (profiles, admin PIN, TMDB key, services, folders, remote test) opens on first launch. Every step can be skipped; rerun it from **Settings → About**. |
 | **My List and Up next** | Add any title to a per-profile My List. Episodes roll into the next one with a 10-second countdown; titles past 95% are marked watched. |
@@ -58,6 +59,10 @@ npm run dist       # build the Windows installer into dist/
 - `docs/CODE_REVIEW.md`: review findings, fixes and features added in 0.2.0.
 - Installation and setup guide: shared separately as a document.
 
+## Design
+
+The interface takes its cue from the Giunti Odeon cinema in Florence: dark stone surfaces, brass and gilt accents, warm ivory text, a serif display face ([Fraunces](https://github.com/undercasetype/Fraunces)) and Deco small capitals ([Marcellus SC](https://fonts.google.com/specimen/Marcellus+SC)) alongside Inter for body text. All three fonts are bundled under the SIL Open Font License (see `src/renderer/fonts`).
+
 ## Project layout
 
 ```
@@ -67,7 +72,8 @@ src/main/           Electron main process
   services.js       streaming services, per-service sessions, sign-in and playback windows, controller bridge
   service-preload.js  Xbox controller support inside service windows (pointer, keys, scrolling)
   adblock.js        per-service ad reduction
-  tunnel.js         region connection (WireGuard via wireproxy, routed per service)
+  tunnel.js         region check and the optional built-in WireGuard connection (wireproxy)
+  reviews.js        content-review lookup and the embedded review panel
   catalog.js        TMDB / JustWatch availability and filters
   library.js        folder scanning, file-name parsing, media:// streaming with seek support
   parental.js       PIN hashing (scrypt) and rating rules

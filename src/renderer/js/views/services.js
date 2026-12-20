@@ -2,7 +2,7 @@ import { h, btn } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
 import { state, refreshServices } from '../core/state.js';
-import { toast, confirm } from '../core/ui.js';
+import { toast, confirm, choose } from '../core/ui.js';
 
 const LAUNCH_ERRORS = {
   BLOCKED_BY_PROFILE: 'This service is turned off for your profile.',
@@ -11,9 +11,51 @@ const LAUNCH_ERRORS = {
   TUNNEL_MISSING: 'The region connection component is missing. Reinstall Belvedere.'
 };
 
-// Opens a service full screen. A service routed through the region connection never falls back to a direct connection.
-export function openService(id, opts) {
-  return api.services.launch(id, opts).catch(e => toast(LAUNCH_ERRORS[e.code] || 'Could not open the service.', { error: true }));
+export const countryName = code => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code); } catch { return code; } };
+
+// Opens a service full screen. A service marked for a region is checked first:
+// if the connection is elsewhere (Surfshark off, or on another server), ask.
+// A service routed through the built-in connection never falls back to a direct one.
+export async function openService(id, opts = {}) {
+  try { return await api.services.launch(id, opts); }
+  catch (e) {
+    const code = String(e.code || '');
+    if (code.startsWith('REGION_')) {
+      const svc = state.services.find(s => s.id === id);
+      const want = countryName(svc?.region || 'IT');
+      const at = code.split(':')[1];
+      const answer = await choose({
+        title: `${svc?.name || 'This service'} is set to open in ${want}`,
+        message: code === 'REGION_CHECK_FAILED'
+          ? 'Belvedere couldn’t confirm where the connection is. Check that Surfshark is connected, then try again.'
+          : `The connection is currently in ${countryName(at)}. Connect Surfshark to a server in ${want}, then choose Try again.`,
+        options: [{ label: 'Cancel', value: null }, { label: 'Open anyway', value: 'anyway' }, { label: 'Try again', value: 'retry', cls: 'accent' }]
+      });
+      if (answer === 'retry') return openService(id, opts);
+      if (answer === 'anyway') return openService(id, { ...opts, skipRegionCheck: true });
+      return false;
+    }
+    toast(LAUNCH_ERRORS[code] || 'Could not open the service.', { error: true });
+    return false;
+  }
+}
+
+// Opens the service's sign-in window and waits for it to close. Some services
+// (Disney+, Max, Peacock, Paramount+) keep their login where Belvedere cannot
+// see it, so for those Belvedere asks instead of guessing.
+export async function signInFlow(s, { optional = false } = {}) {
+  toast(optional ? `Signing in to ${s.name} is optional. Close the window to return.` : `Sign in to ${s.name}, then close the window to return.`);
+  state.services = await api.services.signIn(s.id);
+  const now = state.services.find(x => x.id === s.id);
+  if (now && !now.signedIn && now.detection === 'manual') {
+    const yes = await confirm({
+      title: `Did you finish signing in to ${s.name}?`,
+      message: `${s.name} doesn’t tell Belvedere when you’re signed in. Choose Yes if you reached your profiles or home screen.`,
+      okLabel: 'Yes, I’m signed in', cancelLabel: 'Not yet'
+    });
+    if (yes) state.services = await api.services.configure(s.id, { signedInOverride: true, enabled: true }).catch(() => state.services);
+  }
+  return state.services;
 }
 
 export async function render(el) {
@@ -33,22 +75,17 @@ export async function render(el) {
       if (isBlocked) actions = [btn('Open', { cls: 'accent', icon: icon('play'), attrs: { disabled: true } })];
       else if (s.free) actions = [
         btn('Open', { cls: 'accent', icon: icon('play'), onClick: () => openService(s.id) }),
-        btn('Sign in', { cls: 'ghost', icon: icon('users'), onClick: async () => {
-          toast(`Signing in to ${s.name} is optional. Close the window to return.`);
-          state.services = await api.services.signIn(s.id); paint();
-        } })];
+        btn('Sign in', { cls: 'ghost', icon: icon('users'), onClick: async () => { await signInFlow(s, { optional: true }); paint(); } })];
       else if (s.signedIn) actions = [
         btn('Open', { cls: 'accent', icon: icon('play'), onClick: () => openService(s.id) }),
         btn('Sign out', { cls: 'ghost', icon: icon('logout'), onClick: async () => {
           if (await confirm({ title: `Sign out of ${s.name}?`, message: 'Belvedere will clear the saved login for this service.', okLabel: 'Sign out', danger: true })) { state.services = await api.services.signOut(s.id); paint(); }
         } })];
       else actions = [
-        btn('Sign in', { cls: 'accent', icon: icon('users'), onClick: async () => {
-          toast(`Sign in to ${s.name}, then close the window to return.`);
-          state.services = await api.services.signIn(s.id); paint();
-        } }),
+        btn('Sign in', { cls: 'accent', icon: icon('users'), onClick: async () => { await signInFlow(s); paint(); } }),
         s.detection === 'manual' ? btn('Already signed in', { cls: 'ghost', onClick: async () => { state.services = await api.services.configure(s.id, { signedInOverride: true, enabled: true }).catch(() => state.services); paint(); } }) : null];
-      const via = s.routed && tunnelName ? h('span.service-route', icon('globe'), `Opens via ${tunnelName}`) : null;
+      const via = s.routed && tunnelName ? h('span.service-route', icon('globe'), `Opens via ${tunnelName}`)
+        : s.region ? h('span.service-route', icon('globe'), `Opens in ${countryName(s.region)}`) : null;
       return h('article.service-tile', { 'data-nav-group': '' },
         h('header',
           h('span.service-mark', { style: { background: s.color } }, s.name.slice(0, 1)),

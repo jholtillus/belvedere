@@ -7,7 +7,7 @@ const SERVICES = [
 ].map(([id, name, color, free], i) => free ? { id, name, color, free, enabled: true, signedIn: true, detection: 'free' }
   : { id, name, color, enabled: i < 4, signedIn: i < 3, detection: i % 2 ? 'manual' : 'automatic' })
  .map(s => ({ ...s, adReduction: ['tubi', 'pluto', 'youtube'].includes(s.id), routed: false }));
-const tunnel = { configured: false, name: 'Italy', endpoint: null, services: [], running: false, available: true };
+const tunnel = { mode: 'app', country: 'IT', configured: false, name: 'Italy', endpoint: null, services: [], running: false, available: true };
 
 const TITLES = [
   ['The Long Meridian', 'movie', 2024, 'PG-13', 8.1, 'netflix'], ['Harbor Lights', 'tv', 2023, 'TV-14', 7.8, 'max'],
@@ -38,8 +38,8 @@ const library = {
 };
 
 let profiles = [
-  { id: 'p-main', name: 'Jordan', color: '#7EB0FF', kind: 'adult', maxMovieRating: 'NC-17', maxTvRating: 'TV-MA', hasPin: false, blockedServices: [], allowLocalUnrated: true },
-  { id: 'p-guest', name: 'Guest', color: '#B59CFF', kind: 'adult', maxMovieRating: 'R', maxTvRating: 'TV-14', hasPin: true, blockedServices: [], allowLocalUnrated: true },
+  { id: 'p-main', name: 'Jordan', color: '#D4B07A', kind: 'adult', maxMovieRating: 'NC-17', maxTvRating: 'TV-MA', hasPin: false, blockedServices: [], allowLocalUnrated: true },
+  { id: 'p-guest', name: 'Guest', color: '#9FB6C9', kind: 'adult', maxMovieRating: 'R', maxTvRating: 'TV-14', hasPin: true, blockedServices: [], allowLocalUnrated: true },
   { id: 'p-kids', name: 'Kids', color: '#F2B872', kind: 'kids', maxMovieRating: 'PG', maxTvRating: 'TV-Y7', hasPin: false, blockedServices: ['max'], allowLocalUnrated: false }
 ];
 let active = null;
@@ -67,10 +67,10 @@ export function createMock() {
       save: p => { const { adminPin, ...rest } = p; parental = { ...parental, ...rest }; if (adminPin) parental.hasAdminPin = true; if (adminPin === '') parental.hasAdminPin = false; return wait(true); }
     },
     services: {
-      list: () => wait(SERVICES), configure: (id, p) => { Object.assign(svc(id), p); return wait(SERVICES); },
-      signIn: id => { Object.assign(svc(id), { signedIn: true, enabled: true }); return wait(SERVICES, 400); },
+      list: () => wait(SERVICES), configure: (id, p) => { Object.assign(svc(id), p, 'signedInOverride' in p ? { signedIn: p.signedInOverride } : {}); return wait(SERVICES); },
+      signIn: id => { Object.assign(svc(id), { enabled: true }, svc(id).detection === 'manual' ? {} : { signedIn: true }); return wait(SERVICES, 400); },
       signOut: id => { svc(id).signedIn = false; return wait(SERVICES); },
-      launch: id => { console.info('[mock] launch', id); return wait(true); },
+      launch: (id, o = {}) => { console.info('[mock] launch', id); return svc(id).region && !o.skipRegionCheck ? fail('REGION_MISMATCH:US') : wait(true); },
       setAdReduction: (id, on) => { svc(id).adReduction = on; return wait(SERVICES); }
     },
     tunnel: {
@@ -78,8 +78,16 @@ export function createMock() {
       import: name => { Object.assign(tunnel, { configured: true, name: name || 'Italy', endpoint: 'it-mil.prod.surfshark.com' }); return wait({ ...tunnel }, 300); },
       remove: () => { Object.assign(tunnel, { configured: false, endpoint: null, services: [] }); SERVICES.forEach(s => { s.routed = false; }); return wait({ ...tunnel }); },
       setName: n => { tunnel.name = n || 'VPN'; return wait({ ...tunnel }); },
-      setServices: ids => { tunnel.services = ids; SERVICES.forEach(s => { s.routed = ids.includes(s.id); }); return wait({ ...tunnel }); },
-      test: () => wait({ country: 'IT', ip: '192.0.2.10' }, 600)
+      setServices: ids => { tunnel.services = ids; SERVICES.forEach(s => { s.region = ids.includes(s.id) ? tunnel.country : null; s.routed = tunnel.mode === 'wireguard' && tunnel.configured && ids.includes(s.id); }); return wait({ ...tunnel }); },
+      test: () => wait({ country: 'IT', ip: '192.0.2.10' }, 600),
+      setMode: m => { tunnel.mode = m; return wait({ ...tunnel }); },
+      setCountry: c => { tunnel.country = c; return wait({ ...tunnel }); },
+      where: () => wait({ country: 'US', ip: '192.0.2.20' }, 300)
+    },
+    reviews: {
+      lookup: (source, item) => wait({ url: `https://example.org/${source}/${encodeURIComponent(item.title)}`, exact: source !== 'kidsinmind' }, 500),
+      show: () => wait(true), bounds: () => wait(true), focus: () => wait(true), hide: () => wait(true), external: () => wait(true),
+      onEvent: () => () => {}
     },
     catalog: {
       config: () => wait({ hasKey: false, tmdbApiKey: '', region: 'US', language: 'en-US' }), setConfig: () => wait(true),

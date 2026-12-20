@@ -1,5 +1,5 @@
 import { h, btn } from '../core/dom.js';
-import { icon } from '../core/icons.js';
+import { icon, ornament } from '../core/icons.js';
 import { api } from '../core/bridge.js';
 import { pinPrompt, toast } from '../core/ui.js';
 import { state, refreshWatchlist } from '../core/state.js';
@@ -29,6 +29,7 @@ export async function render(el) {
   };
   el.append(
     h('h1', 'Who’s watching?'),
+    ornament(),
     h('div.profiles-list', { 'data-nav-group': '' }, profiles.map((p, i) =>
       h('button.profile-tile', { 'data-nav': '', type: 'button', 'data-nav-autofocus': i === 0 ? '' : null, on: { click: () => choose(p) } },
         avatar(p),

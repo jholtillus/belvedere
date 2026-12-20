@@ -11,6 +11,7 @@ const catalog = require('./catalog');
 const updater = require('./updater');
 const parental = require('./parental');
 const tunnel = require('./tunnel');
+const reviews = require('./reviews');
 
 const isDev = process.argv.includes('--dev');
 let win = null;
@@ -59,7 +60,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 1100, minHeight: 680,
     fullscreen: startFullscreen && !isDev,
-    backgroundColor: '#0B0D11', autoHideMenuBar: true, show: false,
+    backgroundColor: '#110F0C', autoHideMenuBar: true, show: false,
     title: 'Belvedere',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   });
@@ -68,6 +69,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('render-process-gone', (_e, d) => { log.error(`Renderer gone: ${d.reason}`); if (d.reason !== 'clean-exit') win.reload(); });
+  reviews.init(win, payload => win && !win.isDestroyed() && win.webContents.send('reviews:event', payload));
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   if (isDev) win.webContents.openDevTools({ mode: 'detach' });
 }
@@ -76,7 +78,8 @@ function handle(channel, fn) {
   ipcMain.handle(channel, async (_e, ...args) => {
     try { return { ok: true, data: await fn(...args) }; }
     catch (err) {
-      if (!['ADMIN_LOCKED', 'BAD_PIN', 'PIN_COOLDOWN', 'TMDB_KEY_MISSING', 'NOT_WIREGUARD'].includes(err.code || err.message)) log.warn(`${channel}: ${err.message}`);
+      const code = String(err.code || err.message);
+      if (!['ADMIN_LOCKED', 'BAD_PIN', 'PIN_COOLDOWN', 'TMDB_KEY_MISSING', 'NOT_WIREGUARD'].includes(code) && !code.startsWith('REGION_')) log.warn(`${channel}: ${err.message}`);
       return { ok: false, error: err.code || err.message };
     }
   });
@@ -163,6 +166,10 @@ function registerIpc() {
     return tunnel.importConfig(res.filePaths[0], name);
   });
   handle('tunnel:remove', () => { requireAdmin(); return tunnel.removeConfig(); });
+  handle('tunnel:setMode', mode => { requireAdmin(); return tunnel.setMode(mode); });
+  handle('tunnel:setCountry', code => { requireAdmin(); return tunnel.setCountry(code); });
+  // The country Belvedere's own connection currently leaves from (e.g. through the Surfshark app).
+  handle('tunnel:where', () => tunnel.where(session.defaultSession));
   handle('tunnel:setName', name => { requireAdmin(); return tunnel.setName(name); });
   handle('tunnel:setServices', ids => {
     requireAdmin();
@@ -175,11 +182,16 @@ function registerIpc() {
     const ses = session.fromPartition('belvedere-tunnel-test');
     await ses.setProxy({ proxyRules: `socks5://127.0.0.1:${port}` });
     await ses.closeAllConnections();
-    const res = await ses.fetch('https://www.cloudflare.com/cdn-cgi/trace', { cache: 'no-store' });
-    const text = await res.text();
-    const field = k => (text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1] || null;
-    return { country: field('loc'), ip: field('ip') };
+    return tunnel.where(ses, 10000);
   });
+
+  // Content reviews (embedded page inside the main window)
+  handle('reviews:lookup', (source, item) => reviews.lookup(source, item));
+  handle('reviews:show', (url, bounds) => reviews.show(url, bounds));
+  handle('reviews:bounds', bounds => reviews.setBounds(bounds));
+  handle('reviews:focus', () => reviews.focusPage());
+  handle('reviews:hide', () => reviews.hide());
+  handle('reviews:external', () => reviews.openExternal());
 
   // Catalog
   handle('catalog:discover', f => catalog.discover(f));

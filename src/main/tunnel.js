@@ -1,7 +1,10 @@
 'use strict';
-// Region connection: routes chosen streaming services through a WireGuard VPN
-// server (for example a Surfshark server in Italy) without changing the rest of
-// the PC's network. wireproxy (github.com/pufferffish/wireproxy, ISC licence)
+// Region connection. Two modes:
+//  - 'app' (default): the Surfshark (or any VPN) app runs alongside Belvedere.
+//    Belvedere manages nothing; before opening a service marked for a region it
+//    checks which country the connection exits in and says so if it is wrong.
+//  - 'wireguard' (advanced): Belvedere routes the marked services itself
+//    through a WireGuard server without changing the rest of the PC. wireproxy (github.com/pufferffish/wireproxy, ISC licence)
 // runs the WireGuard tunnel in user space and exposes it as a local SOCKS5
 // proxy; only the routed services' browser sessions use that proxy.
 const fs = require('fs');
@@ -29,7 +32,18 @@ function binary() {
   return candidates.find(f => fs.existsSync(f)) || null;
 }
 
-function config() { return store.get('tunnel'); }
+function config() {
+  const t = store.get('tunnel');
+  return { ...t, mode: t.mode || (t.configured ? 'wireguard' : 'app'), country: t.country || 'IT', services: t.services || [] };
+}
+
+// Which country a session's traffic leaves from, via Cloudflare's public trace page.
+async function where(ses, ms = 6000) {
+  const res = await ses.fetch('https://www.cloudflare.com/cdn-cgi/trace', { cache: 'no-store', signal: AbortSignal.timeout(ms) });
+  const text = await res.text();
+  const field = k => (text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1] || null;
+  return { country: field('loc'), ip: field('ip') };
+}
 
 // Checks a WireGuard file has what a client connection needs; returns its endpoint host.
 function parseWireGuard(text) {
@@ -68,7 +82,7 @@ async function importConfig(file, name) {
   await stop();
   await fs.promises.mkdir(dir(), { recursive: true });
   await fs.promises.writeFile(wgFile(), text, { mode: 0o600 });
-  store.update('tunnel', t => ({ ...t, configured: true, endpoint, name: (name || '').trim() || t.name || 'VPN' }));
+  store.update('tunnel', t => ({ ...t, mode: 'wireguard', configured: true, endpoint, name: (name || '').trim() || t.name || 'VPN' }));
   log.info(`Region connection imported (${endpoint})`);
   return status();
 }
@@ -76,7 +90,7 @@ async function importConfig(file, name) {
 async function removeConfig() {
   await stop();
   await fs.promises.rm(dir(), { recursive: true, force: true });
-  store.update('tunnel', t => ({ ...t, configured: false, endpoint: null, services: [] }));
+  store.update('tunnel', t => ({ ...t, mode: 'app', configured: false, endpoint: null }));
   return status();
 }
 
@@ -121,11 +135,27 @@ function setName(name) {
   return status();
 }
 
-const routes = id => { const t = config(); return Boolean(t.configured && t.services.includes(id)); };
+function setMode(mode) {
+  if (!['app', 'wireguard'].includes(mode)) throw new Error('BAD_MODE');
+  if (mode === 'app') stop();
+  store.update('tunnel', t => ({ ...t, mode }));
+  return status();
+}
+
+function setCountry(code) {
+  if (!/^[A-Z]{2}$/.test(code || '')) throw new Error('BAD_COUNTRY');
+  store.update('tunnel', t => ({ ...t, country: code }));
+  return status();
+}
+
+// Belvedere routes the service itself (WireGuard mode only).
+const routes = id => { const t = config(); return Boolean(t.mode === 'wireguard' && t.configured && t.services.includes(id)); };
+// The country a service should open from, or null.
+const expects = id => { const t = config(); return t.services.includes(id) ? t.country : null; };
 
 function status() {
   const t = config();
-  return { configured: Boolean(t.configured), name: t.name, endpoint: t.endpoint, services: t.services, running: Boolean(child && port), available: Boolean(binary()) };
+  return { mode: t.mode, country: t.country, configured: Boolean(t.configured), name: t.name, endpoint: t.endpoint, services: t.services, running: Boolean(child && port), available: Boolean(binary()) };
 }
 
-module.exports = { importConfig, removeConfig, ensure, stop, setServices, setName, routes, status, parseWireGuard };
+module.exports = { importConfig, removeConfig, ensure, stop, setServices, setName, setMode, setCountry, routes, expects, where, status, parseWireGuard };

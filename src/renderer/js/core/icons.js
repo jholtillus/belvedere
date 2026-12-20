@@ -42,6 +42,7 @@ const P = {
   archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/>',
   gamepad: '<path d="M7.5 7h9a5 5 0 0 1 4.9 6l-.8 3.6a2.3 2.3 0 0 1-4 1L15 16H9l-1.6 1.6a2.3 2.3 0 0 1-4-1L2.6 13A5 5 0 0 1 7.5 7z"/><path d="M7 10v4M5 12h4"/><circle cx="15.5" cy="11" r=".6"/><circle cx="17.5" cy="13" r=".6"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  review: '<path d="M4 5a2 2 0 0 1 2-2h12v15H6a2 2 0 0 0-2 2z"/><path d="M4 20a2 2 0 0 0 2 1h12v-3"/><path d="M8 7h6M8 10.5h4"/>',
   wifiOff: '<path d="M2 8.5a15 15 0 0 1 4.5-2.8M10 5.1A15 15 0 0 1 22 8.5M5.5 12a10 10 0 0 1 3.5-2M15 10.2a10 10 0 0 1 3.5 1.8M9 15.5a5 5 0 0 1 6 0M12 19h.01M3 3l18 18"/>'
 };
 
@@ -49,4 +50,23 @@ export function icon(name, cls = '') {
   const span = document.createElement('span');
   span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="${cls}">${P[name] || ''}</svg>`;
   return span.firstChild;
+}
+
+// Belvedere's mark: the arched iron-and-glass canopy of an old cinema entrance.
+const FAN = '<path d="M3 24a13 13 0 0 1 26 0"/><path d="M8 24a8 8 0 0 1 16 0"/>'
+  + '<path d="M22.93 20l4.33-2.5M20 17.07l2.5-4.33M16 16v-5M12 17.07l-2.5-4.33M9.07 20l-4.33-2.5"/><path d="M1.5 24h29"/>';
+
+export function brandMark(cls = 'brand-mark') {
+  const span = document.createElement('span');
+  span.innerHTML = `<svg viewBox="0 0 32 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" class="${cls}">${FAN}</svg>`;
+  return span.firstChild;
+}
+
+// A quiet Deco divider: rule, small fan, rule.
+export function ornament(cls = '') {
+  const span = document.createElement('span');
+  span.className = `ornament ${cls}`.trim();
+  span.setAttribute('aria-hidden', 'true');
+  span.innerHTML = `<svg viewBox="0 0 32 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${FAN}</svg>`;
+  return span;
 }

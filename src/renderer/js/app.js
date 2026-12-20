@@ -1,6 +1,6 @@
 import { h, btn } from './core/dom.js';
 import { openOverlay, confirm, toast } from './core/ui.js';
-import { icon } from './core/icons.js';
+import { icon, brandMark } from './core/icons.js';
 import { api } from './core/bridge.js';
 import { state, boot, refreshWatchlist } from './core/state.js';
 import * as router from './core/router.js';
@@ -54,7 +54,7 @@ function topbar() {
     for (const b of items) b.classList.toggle('is-active', b.dataset.route === top);
   });
   return h('header.topbar', { 'data-nav-group': '' },
-    h('div.brand', h('span.brand-mark'), 'Belvedere'),
+    h('div.brand', brandMark(), 'Belvedere'),
     h('nav.nav', items),
     h('div.topbar-end', offline, clock,
       h('button.btn.icon.ghost', { 'data-nav': '', type: 'button', 'aria-label': 'Settings', 'data-route': 'settings', on: { click: () => router.go('settings', {}, { root: true }) } }, icon('settings')),

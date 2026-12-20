@@ -45,6 +45,9 @@ export function fmtTime(sec) {
 }
 
 export function hueFor(text) {
+  // Placeholder art stays within the palette: ochre, terracotta, oxblood,
+  // olive and a few weathered blues and greens.
+  const HUES = [8, 20, 32, 42, 52, 95, 160, 195, 215, 350];
   let n = 0; for (const ch of String(text)) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
-  return n % 360;
+  return HUES[n % HUES.length];
 }

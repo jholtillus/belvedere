@@ -4,7 +4,7 @@ import { isAllowed, progressFor, serviceById } from '../core/state.js';
 
 function placeholder(item) {
   const hue = hueFor(item.title);
-  return h('div.card-placeholder', { style: { background: `linear-gradient(160deg, hsl(${hue} 30% 28%), hsl(${(hue + 40) % 360} 26% 13%))` } }, h('span', item.title.replace(/^(the|a|an)\s+/i, '').slice(0, 1).toUpperCase()));
+  return h('div.card-placeholder', { style: { background: `linear-gradient(160deg, hsl(${hue} 26% 27%), hsl(${(hue + 14) % 360} 22% 12%))` } }, h('span', item.title.replace(/^(the|a|an)\s+/i, '').slice(0, 1).toUpperCase()));
 }
 
 // Local sidecar poster first, then TMDB artwork, then a generated placeholder.

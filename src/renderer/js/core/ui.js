@@ -32,14 +32,26 @@ export function openOverlay(content, { drawer = false, onClose } = {}) {
   return { close, el: overlay };
 }
 
-export function confirm({ title, message, okLabel = 'Confirm', danger = false }) {
+// A dialog with several answers. options: [{ label, value, cls }]; resolves to the chosen value, or null.
+export function choose({ title, message, options }) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); ov.close(); } };
+    const ov = openOverlay(h('div.modal',
+      h('h3', title), h('p', message),
+      h('div.btn-row', options.map((o, i) => btn(o.label, { cls: o.cls || 'ghost', onClick: () => finish(o.value), attrs: i === options.length - 1 ? { 'data-nav-autofocus': '' } : {} })))
+    ), { onClose: () => finish(null) });
+  });
+}
+
+export function confirm({ title, message, okLabel = 'Confirm', cancelLabel = 'Cancel', danger = false }) {
   return new Promise(resolve => {
     let done = false;
     const finish = v => { if (!done) { done = true; resolve(v); ov.close(); } };
     const ov = openOverlay(h('div.modal',
       h('h3', title), h('p', message),
       h('div.btn-row',
-        btn('Cancel', { cls: 'ghost', onClick: () => finish(false) }),
+        btn(cancelLabel, { cls: 'ghost', onClick: () => finish(false) }),
         btn(okLabel, { cls: danger ? 'danger' : 'accent', onClick: () => finish(true), attrs: { 'data-nav-autofocus': '' } }))
     ), { onClose: () => finish(false) });
   });

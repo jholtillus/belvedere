@@ -42,8 +42,8 @@ npm run dist       # build the Windows installer into dist/
 2. **DRM signing.** Netflix refuses to play in a player that isn't VMP-signed. When running from source (`npm start`), sign the development Electron once with `npm run sign:dev` (needs the castlabs EVS setup below; run it again after `npm ci`). Belvedere's Services screen says when Netflix won't play for this reason.
    **Installed app.** Netflix, Disney+, HBO Max and others require Widevine. The castlabs Electron build ships it, but for full-quality playback the packaged app must be VMP-signed with castlabs EVS (free account). Install it once and `npm run dist` signs automatically through `build/evs-sign.js`:
    ```bash
-   pip install --upgrade castlabs-evs
-   python -m castlabs_evs.account signup
+   py -m pip install --upgrade castlabs-evs
+   py -m castlabs_evs.account signup
    ```
    Without signing, the build still completes with a warning, and some services cap resolution or refuse playback. Set `REQUIRE_EVS=1` to make a missing signature fail the build.
 3. **Icon.** `build/icon.png` is a placeholder mark; replace it with your own 512×512 PNG.

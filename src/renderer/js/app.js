@@ -2,7 +2,7 @@ import { h, btn } from './core/dom.js';
 import { openOverlay, confirm, toast } from './core/ui.js';
 import { icon, brandMark } from './core/icons.js';
 import { api } from './core/bridge.js';
-import { state, boot, refreshWatchlist } from './core/state.js';
+import { state, boot, refreshWatchlist, refreshPhysical } from './core/state.js';
 import * as router from './core/router.js';
 import * as input from './core/input.js';
 import * as focus from './core/focus.js';
@@ -12,6 +12,7 @@ import * as profiles from './views/profiles.js';
 import * as home from './views/home.js';
 import * as discover from './views/discover.js';
 import * as library from './views/library.js';
+import * as physical from './views/physical.js';
 import * as services from './views/services.js';
 import * as search from './views/search.js';
 import * as details from './views/details.js';
@@ -19,7 +20,7 @@ import * as player from './views/player.js';
 import * as settings from './views/settings.js';
 import * as setup from './views/setup.js';
 
-const NAV = [['home', 'Home', 'home'], ['discover', 'Discover', 'compass'], ['library', 'Library', 'library'], ['services', 'Services', 'tv'], ['search', 'Search', 'search']];
+const NAV = [['home', 'Home', 'home'], ['discover', 'Discover', 'compass'], ['library', 'Library', 'library'], ['physical', 'Physical media', 'disc'], ['services', 'Services', 'tv'], ['search', 'Search', 'search']];
 
 // Power menu: everything a remote-only user needs to leave the couch-mode app.
 async function powerMenu() {
@@ -71,11 +72,13 @@ async function start() {
   document.documentElement.classList.toggle('reduce-motion', Boolean(settingsData.display.reduceMotion));
   await boot();
 
+  // Disc matching runs in the background; keep shelf labels current everywhere.
+  if (api.physical.onChange) api.physical.onChange(() => refreshPhysical());
   const viewEl = h('main.view');
   const app = h('div.app', topbar(), viewEl);
   document.body.replaceChildren(app);
   router.init(viewEl);
-  for (const [name, view] of Object.entries({ profiles, home, discover, library, services, search, details, player, settings, setup })) router.register(name, view);
+  for (const [name, view] of Object.entries({ profiles, home, discover, library, physical, services, search, details, player, settings, setup })) router.register(name, view);
   router.onChange((route, view) => app.classList.toggle('no-chrome', view.chrome === false || (route.name === 'settings' && !state.profile)));
 
   // Base remote handler: Back walks the stack, Home returns to the home screen,

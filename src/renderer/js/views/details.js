@@ -1,7 +1,8 @@
 import { h, btn, fmtTime, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
-import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATINGS, refreshLibrary, refreshProgress, inWatchlist, toggleWatchlist, isHidden, hideFromFeed } from '../core/state.js';
+import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATINGS, refreshLibrary, refreshProgress, inWatchlist, toggleWatchlist, isHidden, hideFromFeed, onShelf, refreshPhysical } from '../core/state.js';
+import { openDiscEditor, openDiscList } from '../components/disc-editor.js';
 import { artwork } from '../components/card.js';
 import { pinPrompt, toast, openOverlay } from '../core/ui.js';
 import { openService } from './services.js';
@@ -115,9 +116,16 @@ async function streamDetails(el, item) {
   // The main Watch button only ever points at something you can watch at no extra cost.
   const primary = d.offers.find(o => INCLUDED_KINDS.includes(o.kind) && activeServices().some(s => s.id === o.serviceId));
   const paint = () => {
+    // A disc on the shelf comes first; streaming is then the alternative.
+    const shelf = onShelf(item) || onShelf(d);
+    const repaint = () => { el.replaceChildren(); paint(); };
+    const discButton = shelf
+      ? btn(shelf.entries.length > 1 ? 'Discs' : 'Edit disc', { cls: 'lg', icon: icon('disc'), attrs: primary ? {} : { 'data-nav-autofocus': '' }, onClick: () => shelf.entries.length > 1 ? openDiscList(shelf, repaint) : openDiscEditor({ entry: shelf.entries[0], onDone: r => r?.removed ? router.back() : repaint() }) })
+      : btn('Add to shelf', { cls: 'ghost lg', icon: icon('disc'), onClick: () => openDiscEditor({ prefill: { label: d.title, typeHint: d.type, match: { type: d.type, tmdbId: d.tmdbId, title: d.title, year: d.year } }, onDone: repaint }) });
     const actions = allowed
       ? h('div.btn-row', { 'data-nav-group': '' },
-          primary ? btn(`Watch on ${serviceById(primary.serviceId).name}`, { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => launch(primary.serviceId, d) }) : null,
+          primary ? btn(shelf ? `Also on ${serviceById(primary.serviceId).name}` : `Watch on ${serviceById(primary.serviceId).name}`, { cls: shelf ? 'lg' : 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => launch(primary.serviceId, d) }) : null,
+          discButton,
           listButton(item),
           hideButton(item),
           rentals(d).length ? btn(`Rent or buy (${rentals(d).length})`, { cls: 'ghost lg', icon: icon('menu'), onClick: () => rentalMenu(d) }) : null,
@@ -136,6 +144,7 @@ async function streamDetails(el, item) {
           sepLine([d.year && String(d.year), d.rating && h('span.badge', d.rating), d.runtime && (d.type === 'tv' ? `${fmtRuntime(d.runtime)} episodes` : fmtRuntime(d.runtime)), endsAt(d.runtime), d.seasons && `${d.seasons} season${d.seasons > 1 ? 's' : ''}`, d.score && `★ ${d.score}`]),
           d.genres?.length ? h('div.meta-line', { style: { color: 'var(--text-3)' } }, d.genres.join(', ')) : null,
           d.overview ? h('p', d.overview) : null,
+          shelfNote(onShelf(item) || onShelf(d)),
           actions,
           allowed ? h('div.section-label', 'Where to watch') : null,
           allowed ? offersBlock(d) : null,
@@ -205,9 +214,52 @@ function localDetails(el, item) {
   paint();
 }
 
+// "On your shelf: Blu-ray, DVD · Season 1, Season 2", with any notes.
+function shelfNote(shelf) {
+  if (!shelf) return null;
+  const notes = shelf.entries.map(e => e.note).filter(Boolean);
+  return h('div.shelf-note', icon('disc'),
+    h('div', h('strong', `On your shelf · ${shelf.formats.join(', ') || 'Disc'}`),
+      shelf.discs ? h('span', shelf.discs) : null,
+      notes.length ? h('span', notes.join(' · ')) : null));
+}
+
+// A disc that isn't matched to a TMDB title yet: what was typed, and a way to match it.
+function discDetails(el, item) {
+  const entry = item.entries[0];
+  const paint = () => {
+    el.replaceChildren();
+    add(el, h('div.details-body',
+      artwork(item),
+      h('div.details-info',
+        h('h1', item.title),
+        sepLine([item.year && String(item.year), item.type === 'tv' ? 'Show' : 'Movie']),
+        shelfNote(item),
+        h('p', { style: { color: 'var(--text-3)' } }, item.matching
+          ? 'Looking this disc up on TMDB. Artwork, ratings and details appear once it is matched.'
+          : 'This disc isn’t matched to a title yet. Match it to show its artwork, rating and details, and to include it in Discover.'),
+        h('div.btn-row', { 'data-nav-group': '' },
+          btn('Match title', { cls: 'primary lg', icon: icon('search'), attrs: { 'data-nav-autofocus': '' }, onClick: () => openDiscEditor({ entry, onDone: done }) }),
+          btn('Edit disc', { cls: 'lg', icon: icon('disc'), onClick: () => openDiscEditor({ entry, onDone: done }) }),
+          listButton(item),
+          hideButton(item)))));
+    requestAnimationFrame(() => el.querySelector('[data-nav-autofocus]')?.focus());
+  };
+  // After a change, show the title as it now is (matched, edited or removed).
+  const done = async r => {
+    await refreshPhysical();
+    if (r?.removed) { router.back(); return; }
+    const now = state.physical.items.find(e => e.id === entry.id);
+    if (now && now.tmdbId && /auto|user/.test(now.match)) router.go('details', { item: { id: `${now.type}-${now.tmdbId}`, source: 'physical', type: now.type, tmdbId: now.tmdbId, title: now.title } }, { replace: true });
+    else if (now) { item.title = now.label; item.type = now.typeHint || item.type; item.entries = [now]; paint(); }
+  };
+  paint();
+}
+
 export async function render(el, { item }) {
   el.append(h('div.details'));
   const body = el.firstChild;
-  if (item.source === 'local') localDetails(body, item);
+  if (item.source === 'physical' && !item.tmdbId) discDetails(body, item);
+  else if (item.source === 'local') localDetails(body, item);
   else await streamDetails(body, item);
 }

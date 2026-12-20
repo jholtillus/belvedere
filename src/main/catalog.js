@@ -22,7 +22,10 @@ async function tmdb(pathname, params = {}) {
   const key = url.toString();
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data;
-  const res = await fetch(url, { headers: isBearer ? { Authorization: `Bearer ${tmdbApiKey}` } : {} });
+  const get = () => fetch(url, { headers: isBearer ? { Authorization: `Bearer ${tmdbApiKey}` } : {} });
+  let res = await get();
+  if (res.status === 429) { await new Promise(r => setTimeout(r, 2000)); res = await get(); } // rate limited: wait once
+  if (res.status === 401) { const e = new Error('TMDB_KEY_INVALID'); e.code = 'TMDB_KEY_INVALID'; throw e; }
   if (!res.ok) throw new Error(`TMDB ${res.status}`);
   const data = await res.json();
   cache.set(key, { at: Date.now(), data });
@@ -39,7 +42,8 @@ function normalize(r, type) {
     score: r.vote_average ? Math.round(r.vote_average * 10) / 10 : null,
     poster: r.poster_path ? IMG + 'w342' + r.poster_path : null,
     backdrop: r.backdrop_path ? IMG + 'w1280' + r.backdrop_path : null,
-    genreIds: r.genre_ids || (r.genres || []).map(g => g.id)
+    genreIds: r.genre_ids || (r.genres || []).map(g => g.id),
+    popularity: r.popularity || null
   };
 }
 
@@ -196,4 +200,4 @@ async function providers(items) {
   return out;
 }
 
-module.exports = { discover, trending, search, details, genres, matchLocal, hasKey, ratings, test, providers };
+module.exports = { raw: tmdb, discover, trending, search, details, genres, matchLocal, hasKey, ratings, test, providers };

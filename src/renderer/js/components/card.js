@@ -1,6 +1,6 @@
 import { h, hueFor } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { isAllowed, progressFor, serviceById } from '../core/state.js';
+import { isAllowed, progressFor, serviceById, onShelf } from '../core/state.js';
 
 function placeholder(item) {
   const hue = hueFor(item.title);
@@ -26,6 +26,9 @@ export function artwork(item) {
 
 export function sourceLabel(item) {
   if (item.source === 'local') return { name: 'Local file', color: 'var(--text-3)' };
+  // A disc on the shelf comes before any streaming service.
+  const disc = onShelf(item);
+  if (disc) return { name: disc.formats.join(' · ') || 'Disc', color: 'var(--accent)' };
   const s = item.service && serviceById(item.service);
   return s ? { name: s.name, color: s.color } : { name: item.type === 'tv' ? 'Series' : 'Movie', color: 'var(--text-3)' };
 }

@@ -11,8 +11,52 @@ export const state = {
   progress: {},
   catalog: { hasKey: false },
   watchlist: [],
-  hidden: []
+  hidden: [],
+  physical: { items: [], waiting: 0, running: false, formats: ['4K UHD', 'Blu-ray', 'DVD'] }
 };
+
+// ---------- Physical media ----------
+// Disc entries are grouped into titles: every season of a show on disc is one
+// title, under the same id a streaming title has ("movie-603"), so My List,
+// Hide from feed and the title page treat them alike. Entries without a TMDB
+// match get their own id.
+let shelf = new Map(); // "type-tmdbId" -> title
+const FORMAT_ORDER = ['4K UHD', 'Blu-ray', 'DVD'];
+export async function refreshPhysical() {
+  state.physical = await api.physical.list().catch(() => state.physical);
+  shelf = new Map();
+  for (const t of physicalTitles()) if (t.tmdbId) shelf.set(t.id, t);
+  return state.physical;
+}
+export function physicalTitles() {
+  const groups = new Map();
+  for (const e of state.physical.items) {
+    const matched = e.tmdbId && e.type && (e.match === 'auto' || e.match === 'user');
+    const id = matched ? `${e.type}-${e.tmdbId}` : `disc-${e.id}`;
+    let t = groups.get(id);
+    if (!t) {
+      t = matched
+        ? { id, source: 'physical', type: e.type, tmdbId: e.tmdbId, title: e.title || e.label, year: e.year, poster: e.poster, backdrop: e.backdrop, overview: e.overview, rating: e.rating, runtime: e.runtime, genreIds: e.genreIds || [], score: e.score, popularity: e.popularity, addedAt: e.addedAt, entries: [] }
+        : { id, source: 'physical', type: e.typeHint || 'movie', tmdbId: null, title: e.label, year: e.yearHint, poster: null, rating: null, genreIds: [], addedAt: e.addedAt, unmatched: true, matching: /pending|failed/.test(e.match), entries: [] };
+      groups.set(id, t);
+    }
+    t.entries.push(e);
+    t.addedAt = Math.max(t.addedAt || 0, e.addedAt || 0);
+  }
+  for (const t of groups.values()) {
+    t.formats = FORMAT_ORDER.filter(f => t.entries.some(e => e.formats.includes(f)));
+    const details = t.entries.map(e => e.detail).filter(Boolean);
+    t.discs = details.length ? details.join(', ') : null;
+    t.sub = t.entries.length > 1 ? `${t.entries.length} sets` : (t.discs || (t.year ? String(t.year) : ''));
+  }
+  return [...groups.values()];
+}
+// The shelf copy of a title, if there is one; it takes precedence over streaming.
+export function onShelf(item) {
+  if (!item) return null;
+  if (item.source === 'physical' && item.entries) return item;
+  return item.tmdbId && item.type ? shelf.get(`${item.type}-${item.tmdbId}`) || null : null;
+}
 
 export async function refreshServices() { state.services = await api.services.list(); return state.services; }
 export async function refreshLibrary() { state.library = await api.library.get(); return state.library; }
@@ -22,6 +66,7 @@ export async function boot() {
   [state.services, state.library, state.progress, state.catalog] = await Promise.all([
     api.services.list(), api.library.get(), api.progress.get(), api.catalog.config()
   ]);
+  await refreshPhysical();
 }
 
 // Per-profile list; reload after every profile switch.
@@ -44,7 +89,7 @@ export async function toggleWatchlist(item) {
 export function isAllowed(item, profile = state.profile) {
   if (!profile) return true;
   // Catalog lists are filtered by rating in the query itself; details re-check the exact rating.
-  if (!item.rating) return item.source === 'stream' || profile.kind !== 'kids' || profile.allowLocalUnrated;
+  if (!item.rating) return item.source === 'stream' || (item.source === 'physical' && !item.unmatched) || profile.kind !== 'kids' || profile.allowLocalUnrated;
   const scale = item.type === 'tv' ? TV_RATINGS : MOVIE_RATINGS;
   const limit = item.type === 'tv' ? profile.maxTvRating : profile.maxMovieRating;
   const idx = scale.indexOf(item.rating);

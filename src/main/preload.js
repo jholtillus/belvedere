@@ -26,6 +26,11 @@ contextBridge.exposeInMainWorld('belvedere', {
     setMode: m => call('tunnel:setMode', m), setCountry: c => call('tunnel:setCountry', c), where: () => call('tunnel:where')
   },
   quick: { press: action => call('quick:press', action), state: () => call('quick:state'), learning: on => call('quick:learning', on), onState: on('quick:state') },
+  physical: {
+    list: () => call('physical:list'), add: e => call('physical:add', e), update: (id, e) => call('physical:update', id, e),
+    remove: id => call('physical:remove', id), setMatch: (id, m) => call('physical:setMatch', id, m), rematch: id => call('physical:rematch', id),
+    onChange: on('physical:changed')
+  },
   feed: { hidden: () => call('feed:hidden'), hide: item => call('feed:hide', item), unhide: ids => call('feed:unhide', ids), boot: () => call('home:boot') },
   history: { add: e => call('history:add', e), list: () => call('history:list'), mine: () => call('history:mine'), remove: ids => call('history:remove', ids), clear: profileId => call('history:clear', profileId) },
   reviews: {

@@ -14,6 +14,7 @@ const tunnel = require('./tunnel');
 const reviews = require('./reviews');
 const quick = require('./quick');
 const history = require('./history');
+const physical = require('./physical');
 
 const isDev = process.argv.includes('--dev');
 let win = null;
@@ -254,7 +255,7 @@ function registerIpc() {
   handle('catalog:providers', items => catalog.providers(items));
   handle('catalog:test', () => catalog.test());
   handle('catalog:config', () => { const c = store.get('catalog'); return { ...c, tmdbApiKey: c.tmdbApiKey ? '••••' + c.tmdbApiKey.slice(-4) : '', hasKey: Boolean(c.tmdbApiKey) }; });
-  handle('catalog:setConfig', patch => { requireAdmin(); store.update('catalog', c => ({ ...c, ...patch })); return true; });
+  handle('catalog:setConfig', patch => { requireAdmin(); store.update('catalog', c => ({ ...c, ...patch })); physical.run(); return true; });
 
   // Local library
   handle('library:get', () => store.get('library'));
@@ -268,6 +269,14 @@ function registerIpc() {
   handle('library:setMeta', (id, patch) => { requireAdmin(); return library.setItemMeta(id, patch); });
   handle('library:setMatching', on => { requireAdmin(); store.update('library', l => ({ ...l, matchMetadata: Boolean(on) })); return true; });
   handle('library:rematch', async () => { requireAdmin(); store.update('library', l => ({ ...l, items: l.items.map(i => ({ ...i, meta: null })) })); return library.scan(); });
+
+  // Physical media: shared by every profile; changes need the settings PIN.
+  handle('physical:list', () => { physical.run(); return { items: physical.list(), ...physical.status(), formats: physical.FORMATS }; });
+  handle('physical:add', entry => { requireAdmin(); return physical.add(entry || {}); });
+  handle('physical:update', (id, entry) => { requireAdmin(); return physical.update(String(id), entry || {}); });
+  handle('physical:remove', id => { requireAdmin(); return physical.remove(String(id)); });
+  handle('physical:setMatch', (id, m) => { requireAdmin(); return physical.setMatch(String(id), m || {}); });
+  handle('physical:rematch', id => { requireAdmin(); return physical.rematch(String(id)); });
 
   // Titles hidden from the home page, per profile. Restored from Settings.
   const HIDE_KEYS = ['id', 'source', 'type', 'tmdbId', 'title', 'year', 'poster', 'posterId', 'service'];
@@ -390,6 +399,7 @@ app.whenReady().then(async () => {
   services.setKeyHandler(remoteAction);
   services.registerPadBridge();
   quick.prepare();
+  physical.init(catalog, () => win && !win.isDestroyed() && win.webContents.send('physical:changed', physical.status()));
   registerIpc();
   updater.init((ch, payload) => win && win.webContents.send(ch, payload));
   createWindow();

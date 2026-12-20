@@ -27,7 +27,7 @@ export function familyCap(type) {
 }
 
 export function defaultFilters(type = 'movie') {
-  return { type, services: [], monetization: [...INCLUDED], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: familyCap(type), sort: 'popularity.desc' };
+  return { type, physical: true, services: [], monetization: [...INCLUDED], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: familyCap(type), sort: 'popularity.desc' };
 }
 
 export function activeCount(f) {
@@ -56,7 +56,9 @@ export function openFilters(current, genres, onApply) {
 
   const body = h('div.drawer-body',
     section('Services',
-      h('div.chip-set', { 'data-nav-group': '' }, svcList.map(s => chip(s.name, f.services.includes(s.id), on => { f.services = toggleIn(f.services, s.id, on); }, { color: s.color })))),
+      h('div.chip-set', { 'data-nav-group': '' },
+        chip('Physical media', f.physical !== false, on => { f.physical = on; }, { color: 'var(--accent)' }),
+        svcList.map(s => chip(s.name, f.services.includes(s.id), on => { f.services = toggleIn(f.services, s.id, on); }, { color: s.color })))),
     section('Price',
       h('div.chip-set', { 'data-nav-group': '' }, PRICE.map(([v, l]) => chip(l, f.monetization.includes(v), on => { f.monetization = toggleIn(f.monetization, v, on); }))),
       paidMenu),

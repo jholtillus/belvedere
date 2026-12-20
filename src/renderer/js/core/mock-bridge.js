@@ -100,6 +100,35 @@ export function createMock() {
         onState: fn => { subs.add(fn); return () => subs.delete(fn); }
       };
     })(),
+    physical: (() => {
+      const meta = id => { const c = catalog.find(x => x.tmdbId === id); return { tmdbId: id, type: c.type, title: c.title, year: c.year, rating: c.rating, score: c.score, genreIds: c.genreIds, poster: null, backdrop: null, overview: c.overview, popularity: 10, match: 'auto' }; };
+      let n = 0;
+      const E = (label, formats, extra = {}) => ({ id: `d${++n}`, label, formats, addedAt: Date.now() - n * 1000, detail: null, note: null, typeHint: null, match: 'pending', ...extra });
+      let items = [
+        E('The Long Meridian', ['Blu-ray', 'DVD'], meta(1000)),
+        E('Little Comet', ['4K UHD'], meta(1008)),
+        E('Harbor Lights: Season 1', ['DVD'], { ...meta(1001), detail: 'Season 1', typeHint: 'tv' }),
+        E('Harbor Lights: Season 2', ['DVD'], { ...meta(1001), detail: 'Season 2', typeHint: 'tv', note: 'Disc 2 scratched' }),
+        E('Copper Sky', ['DVD'], meta(1011)),
+        E('John Wayne 20 pack', ['DVD'], { match: 'none' }),
+        E('Learning About Letters', ['DVD'], { match: 'none' }),
+        E('Wildflower Road', ['Blu-ray'], { match: 'pending' })
+      ];
+      const subs = new Set();
+      const changed = () => subs.forEach(fn => fn({}));
+      const status = () => ({ waiting: items.filter(e => e.match === 'pending').length, running: false });
+      // The pending one "matches" a moment later, as the real app does in the background.
+      setTimeout(() => { items = items.map(e => e.match === 'pending' ? { ...e, ...meta(1013) } : e); changed(); }, 2500);
+      return {
+        list: () => wait({ items, ...status(), formats: ['4K UHD', 'Blu-ray', 'DVD'] }),
+        add: e => { const x = E(e.label, e.formats, { typeHint: e.typeHint, detail: e.detail, note: e.note, match: e.tmdbId ? 'auto' : 'none', ...(e.tmdbId ? meta(e.tmdbId) : {}) }); items = [x, ...items]; return wait(x); },
+        update: (id, e) => { items = items.map(x => x.id === id ? { ...x, ...e } : x); return wait(items.find(x => x.id === id)); },
+        remove: id => { items = items.filter(x => x.id !== id); return wait(items); },
+        setMatch: (id, m) => { items = items.map(x => x.id === id ? (m.tmdbId ? { ...x, ...meta(m.tmdbId), match: 'user' } : { ...x, tmdbId: null, match: 'none' }) : x); return wait(items.find(x => x.id === id)); },
+        rematch: id => wait(items.find(x => x.id === id)),
+        onChange: fn => { subs.add(fn); return () => subs.delete(fn); }
+      };
+    })(),
     feed: (() => {
       let hidden = [];
       return {

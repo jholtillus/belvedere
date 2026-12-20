@@ -219,3 +219,25 @@ kbd { display: inline-flex; align-items: center; height: 2rem; padding: 0 var(--
 .ends-at { color: var(--accent); }
 .history-day { margin: var(--s-5) 0 var(--s-2); }
 .history-day:first-child { margin-top: 0; }
+
+/* ---------- Physical media ---------- */
+.page-sub { margin: calc(var(--s-5) * -1) 0 var(--s-6); color: var(--text-3); font-size: var(--fs-sm); }
+.shelf-note { display: flex; align-items: flex-start; gap: var(--s-3); margin: var(--s-5) 0 var(--s-2); padding: var(--s-4) var(--s-5); border-radius: var(--r-lg); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--text-2); max-width: 40rem; }
+.shelf-note svg { width: 1.375rem; height: 1.375rem; color: var(--accent); flex: none; margin-top: 2px; }
+.shelf-note strong { display: block; color: var(--text-1); font-weight: 560; }
+.shelf-note span { display: block; font-size: var(--fs-sm); color: var(--text-3); margin-top: var(--s-1); }
+.disc-editor { width: min(40rem, 92vw); }
+.form-field { display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-4); }
+.form-field > span { font-size: var(--fs-sm); color: var(--text-3); }
+.match-row { display: flex; align-items: center; gap: var(--s-4); }
+.match-row strong { flex: 1; font-weight: 560; }
+.match-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); margin-bottom: var(--s-4); }
+.match-results:empty { display: none; }
+.match-option { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2); border-radius: var(--r-md); text-align: left; background: var(--surface-2); }
+.match-option:focus-visible { box-shadow: var(--focus-ring); }
+.match-option img, .match-blank { width: 2.5rem; height: 3.75rem; object-fit: cover; border-radius: var(--r-sm); flex: none; display: grid; place-items: center; background: var(--surface-3); color: var(--text-3); }
+.match-option strong { display: block; font-weight: 560; color: var(--text-1); }
+.match-option small { color: var(--text-3); }
+.list-row.as-button { width: 100%; text-align: left; }
+.btn-row .spacer { flex: 1; }
+.danger-text { color: var(--danger, #E07A6E); }

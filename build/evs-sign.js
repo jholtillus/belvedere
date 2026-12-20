@@ -1,6 +1,8 @@
-// electron-builder afterSign hook: VMP-signs the packaged app with castlabs EVS
-// so Widevine services play at full quality. Runs after Windows code signing,
-// which castlabs requires. Skips with a warning if EVS is not installed.
+// electron-builder afterPack hook: VMP-signs the packaged app with castlabs EVS
+// so Widevine services play at full quality. Skips with a warning if EVS is not
+// installed. (afterSign is skipped by electron-builder when there is no Windows
+// code-signing certificate. If one is added later, castlabs requires VMP signing
+// after code signing: move this hook to afterSign at that point.)
 const { execFileSync } = require('child_process');
 
 exports.default = async function evsSign(context) {

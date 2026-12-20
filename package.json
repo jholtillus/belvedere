@@ -15,11 +15,11 @@
     "publish": "electron-builder --win nsis --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "app.belvedere.desktop",
@@ -33,7 +33,7 @@
       "package.json"
     ],
     "electronDownload": {
-      "mirror": "https://github.com/castlabs/electron-releases/releases/download/v"
+      "mirror": "https://github.com/castlabs/electron-releases/releases/download/"
     },
     "win": {
       "target": [
@@ -60,6 +60,9 @@
         "repo": "belvedere"
       }
     ],
-    "afterSign": "build/evs-sign.js"
+    "afterPack": "build/evs-sign.js"
+  },
+  "overrides": {
+    "semver": "^7.8.6"
   }
 }

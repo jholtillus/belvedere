@@ -273,6 +273,34 @@ async function streamingSection(body, repaint) {
 
 // ---------- Remote ----------
 const ACTIONS = [['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right'], ['select', 'Select / OK'], ['back', 'Back'], ['home', 'Home'], ['playPause', 'Play / Pause'], ['menu', 'Menu / Filters']];
+// Quick buttons for ads that get through; they work over streaming services too.
+const QUICK_ACTIONS = [
+  ['blackout', 'Black screen', 'Press again, or any other button, to bring the picture back.'],
+  ['mute', 'Mute', 'Silences every service at once. Press again for sound.']
+];
+const actionLabel = id => (ACTIONS.find(a => a[0] === id) || QUICK_ACTIONS.find(a => a[0] === id) || [id, id])[1];
+
+// Black screen and mute: assign any remote button, keyboard key or controller
+// button (other than the ones used for moving around).
+function quickPanel(map, saveMap, device) {
+  const assign = async (action, label) => {
+    toast(device === 'xbox' ? `Press the controller button or key for “${label}”` : `Press the remote button or key for “${label}”`);
+    const key = await input.learnNext();
+    const pad = /^Pad(\d+)$/.exec(key);
+    if (pad && input.PAD_RESERVED.has(Number(pad[1]))) { toast(`${input.keyLabel(key)} is used for moving around Belvedere. Choose another button.`, { error: true }); return; }
+    const taken = Object.entries(map).find(([a, keys]) => a !== action && keys.includes(key));
+    if (taken && QUICK_ACTIONS.some(q => q[0] === taken[0])) { toast(`${input.keyLabel(key)} is already set to ${actionLabel(taken[0])}.`, { error: true }); return; }
+    // A button can do one thing: take it from any other action it was set to.
+    const next = Object.fromEntries(Object.entries(map).map(([a, keys]) => [a, a === action ? [...new Set([...keys, key])] : keys.filter(k => k !== key)]));
+    await saveMap(next);
+    toast(`${input.keyLabel(key)} now does ${label}.`);
+  };
+  return panel('Quick buttons', 'For ads that get through. These work everywhere, streaming services included.',
+    h('div.list', QUICK_ACTIONS.map(([action, label, hint]) => listRow(label, hint,
+      h('div.key-list', (map[action] || []).length ? map[action].map(k => h('kbd', input.keyLabel(k))) : h('span.muted', 'Not set')),
+      btn('Assign button', { cls: 'sm', onClick: () => assign(action, label) }),
+      (map[action] || []).length ? btn('Clear', { cls: 'sm ghost', onClick: () => saveMap({ ...map, [action]: [] }) }) : null))));
+}
 
 async function remoteSection(body, repaint) {
   const settings = await api.settings.get();
@@ -281,7 +309,7 @@ async function remoteSection(body, repaint) {
   const last = h('span', device === 'xbox' ? 'Press any button on the controller.' : 'Press any button on your remote.');
   const stopRaw = input.onRaw(e => {
     const label = e.code === 'gamepad' ? e.key.replace(/^Gamepad /, '') : (e.key === ' ' ? 'Space' : e.key);
-    last.replaceChildren(h('kbd', label), h('span', e.action ? `→ ${ACTIONS.find(a => a[0] === e.action)[1]}` : '→ not mapped'));
+    last.replaceChildren(h('kbd', label), h('span', e.action ? `→ ${actionLabel(e.action)}` : '→ not mapped'));
   });
   const saveMap = async next => {
     try { await api.settings.set('remote', { ...settings.remote, keymap: next }); input.setKeymap(next); repaint(); }
@@ -289,6 +317,7 @@ async function remoteSection(body, repaint) {
   };
   const pick = async id => { if (id === device) return; await api.settings.setDevice(id).catch(() => {}); repaint(); };
   body.append(panel('Controller', 'Choose what you use to control Belvedere. A keyboard and mouse always work too.', deviceChoice(device, pick)));
+  body.append(quickPanel(map, saveMap, device));
   if (device === 'xbox') {
     body.append(
       panel('Connect your controller', PAIR_XBOX, h('div.input-test', icon('gamepad'), last)),

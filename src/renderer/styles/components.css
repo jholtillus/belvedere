@@ -252,3 +252,4 @@
 .paid-menu .paid-toggle { padding-left: var(--s-3); }
 .paid-chips[hidden] { display: none; }
 .badge.muted { color: var(--text-3); border-style: dashed; }
+.key-list .muted { color: var(--text-3); font-size: var(--fs-sm); }

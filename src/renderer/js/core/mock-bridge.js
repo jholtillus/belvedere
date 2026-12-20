@@ -86,6 +86,20 @@ export function createMock() {
       setCountry: c => { tunnel.country = c; return wait({ ...tunnel }); },
       where: () => wait({ country: 'US', ip: '192.0.2.20' }, 300)
     },
+    // Quick buttons: the preview shows the black screen as a page overlay.
+    quick: (() => {
+      const st = { blackout: false, muted: false };
+      const subs = new Set();
+      const emit = () => { let el = document.getElementById('mock-blackout');
+        if (st.blackout && !el) { el = document.createElement('div'); el.id = 'mock-blackout'; el.style.cssText = 'position:fixed;inset:0;background:#000;z-index:99999'; document.body.append(el); }
+        if (!st.blackout && el) el.remove();
+        for (const fn of subs) fn({ ...st }); };
+      return {
+        press: a => { if (a === 'blackout') st.blackout = !st.blackout; else if (a === 'mute') st.muted = !st.muted; else if (st.blackout) st.blackout = false; emit(); return wait({ ...st }, 0); },
+        state: () => wait({ ...st }, 0), learning: () => wait(true, 0),
+        onState: fn => { subs.add(fn); return () => subs.delete(fn); }
+      };
+    })(),
     reviews: {
       lookup: (source, item) => wait({ url: `https://example.org/${source}/${encodeURIComponent(item.title)}`, exact: source !== 'kidsinmind' }, 500),
       show: () => wait(true), bounds: () => wait(true), focus: () => wait(true), hide: () => wait(true), external: () => wait(true),

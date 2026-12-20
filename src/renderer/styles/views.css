@@ -181,6 +181,7 @@ kbd { display: inline-flex; align-items: center; height: 2rem; padding: 0 var(--
 .steps li::marker { color: var(--text-3); }
 .service-route { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-1); font-size: var(--fs-sm); color: var(--accent); }
 .service-route svg { width: 0.95rem; height: 0.95rem; }
+.service-route.warn { color: var(--warn); }
 
 /* Deco flourishes: kept few and quiet. */
 .profiles-view h1 { font-weight: 400; font-size: calc(var(--fs-2xl) * 1.1); }

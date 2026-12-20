@@ -2,12 +2,35 @@
 // Bluetooth TV remotes pair with Windows as HID keyboards (arrows, Enter, Back,
 // media keys) or as XInput/DirectInput gamepads; both paths land here.
 import * as focus from './focus.js';
+import { api } from './bridge.js';
 
 const DEFAULT_KEYMAP = {
   up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
   select: ['Enter', 'NumpadEnter', ' '], back: ['Escape', 'Backspace', 'BrowserBack', 'GoBack'],
-  home: ['BrowserHome', 'Home'], playPause: ['MediaPlayPause', 'k'], menu: ['ContextMenu', 'm']
+  home: ['BrowserHome', 'Home'], playPause: ['MediaPlayPause', 'k'], menu: ['ContextMenu', 'm'],
+  blackout: ['F7', 'Pad6'], mute: ['F8', 'Pad7'] // quick buttons; "PadN" is controller button N
 };
+
+// Quick buttons are carried out by the main process so they cover streaming
+// windows too. It reports the state back; while the screen is black, any
+// controller button lifts it (keys are handled before they reach this page).
+const QUICK = new Set(['blackout', 'mute']);
+let quickState = { blackout: false, muted: false };
+const quickApi = () => api.quick || null;
+export function onQuickState(fn) {
+  const q = quickApi();
+  if (q) q.onState(st => { quickState = st; fn(st); });
+}
+
+// Controller buttons by number, for labels (standard mapping).
+export const PAD_LABELS = { 0: 'A', 1: 'B', 2: 'X', 3: 'Y', 4: 'LB', 5: 'RB', 6: 'LT', 7: 'RT', 8: 'View', 9: 'Menu', 10: 'Left stick press', 11: 'Right stick press', 12: 'D-pad up', 13: 'D-pad down', 14: 'D-pad left', 15: 'D-pad right', 16: 'Xbox' };
+// Buttons Belvedere needs for moving around, which can't be reassigned.
+export const PAD_RESERVED = new Set([0, 1, 8, 9, 12, 13, 14, 15, 16]);
+export function keyLabel(k) {
+  const m = /^Pad(\d+)$/.exec(k);
+  if (m) return PAD_LABELS[m[1]] || `Button ${m[1]}`;
+  return k === ' ' ? 'Space' : k;
+}
 
 let keymap = DEFAULT_KEYMAP;
 const handlers = [];          // stack of { action => handled? } from views/overlays
@@ -19,7 +42,13 @@ export function getKeymap() { return keymap; }
 
 // Push a handler; return a function that removes it. Latest handler wins.
 export function pushHandler(fn) { handlers.push(fn); return () => { const i = handlers.indexOf(fn); if (i >= 0) handlers.splice(i, 1); }; }
-export function learnNext() { return new Promise(resolve => { learner = resolve; }); }
+export function learnNext() {
+  const q = api.quick;
+  if (q && q.learning) q.learning(true).catch(() => {});
+  return new Promise(resolve => {
+    learner = key => { if (q && q.learning) q.learning(false).catch(() => {}); resolve(key); };
+  });
+}
 export function onRaw(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
 function actionFor(key, code) {
@@ -28,6 +57,9 @@ function actionFor(key, code) {
 }
 
 export function dispatch(action, source = 'key') {
+  const q = quickApi();
+  if (q && QUICK.has(action)) { q.press(action).catch(() => {}); return true; }
+  if (q && quickState.blackout) { q.press('lift').catch(() => {}); return true; }
   for (let i = handlers.length - 1; i >= 0; i--) {
     const res = handlers[i](action, source);
     if (res === true) return true;
@@ -63,6 +95,12 @@ window.addEventListener('mousemove', () => document.body.classList.remove('using
 // Windows does not pass the Xbox (Guide) button to apps, so View works as Home.
 const PAD = { 12: 'up', 13: 'down', 14: 'left', 15: 'right', 0: 'select', 1: 'back', 9: 'menu', 8: 'home', 16: 'home', 2: 'playPause' };
 const held = new Map();
+const rawHeld = new Set(); // "pad:button" currently down, to see fresh presses
+// A controller button set to an action in Settings (keymap entries like "Pad6").
+function padAction(i) {
+  for (const [action, keys] of Object.entries(keymap)) if (keys.includes(`Pad${i}`)) return action;
+  return null;
+}
 let polling = false;
 
 function poll(t) {
@@ -72,7 +110,17 @@ function poll(t) {
   if (!document.hasFocus()) { held.clear(); requestAnimationFrame(poll); return; }
   for (const pad of pads) {
     const active = new Set();
-    pad.buttons.forEach((b, i) => { if (b.pressed && PAD[i]) active.add(PAD[i]); });
+    let learned = false;
+    pad.buttons.forEach((b, i) => {
+      const id = `${pad.index}:${i}`;
+      if (!b.pressed) { rawHeld.delete(id); return; }
+      const fresh = !rawHeld.has(id);
+      rawHeld.add(id);
+      if (fresh && learner) { const r = learner; learner = null; learned = true; r(`Pad${i}`); return; }
+      const custom = padAction(i);
+      if (custom) active.add(custom); else if (PAD[i]) active.add(PAD[i]);
+    });
+    if (learned) continue;
     const [x = 0, y = 0] = pad.axes;
     if (x < -0.55) active.add('left'); if (x > 0.55) active.add('right');
     if (y < -0.55) active.add('up'); if (y > 0.55) active.add('down');

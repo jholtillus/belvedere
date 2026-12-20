@@ -28,7 +28,10 @@ const DEFAULTS = {
       back: ['Escape', 'Backspace', 'BrowserBack', 'GoBack'],
       home: ['BrowserHome', 'Home'],
       playPause: ['MediaPlayPause', 'k'],
-      menu: ['ContextMenu', 'm']
+      menu: ['ContextMenu', 'm'],
+      // Quick buttons for ads; "PadN" is controller button N (6 = LT, 7 = RT).
+      blackout: ['F7', 'Pad6'],
+      mute: ['F8', 'Pad7']
     },
     device: null                 // 'remote' (Bluetooth remote) or 'xbox' (Xbox controller); chosen in setup
   },

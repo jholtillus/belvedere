@@ -40,6 +40,9 @@ function topbar() {
   tick(); setInterval(tick, 15000);
   const profileSlot = h('span');
   const offline = h('span.badge.offline', { hidden: navigator.onLine }, icon('wifiOff'), 'Offline');
+  // Quick buttons: confirm mute changes (the black screen speaks for itself).
+  let wasMuted = false;
+  input.onQuickState(st => { if (st.muted !== wasMuted) { wasMuted = st.muted; toast(st.muted ? 'Sound muted' : 'Sound on'); } });
   window.addEventListener('online', () => { offline.hidden = true; toast('Back online'); });
   window.addEventListener('offline', () => { offline.hidden = false; toast('No internet connection. Your library still plays.', { error: true }); });
   const paintProfile = () => profileSlot.replaceChildren(state.profile

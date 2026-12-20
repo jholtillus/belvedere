@@ -43,12 +43,17 @@ const PRIME = `(() => {
 // Any other service: result links matching the service's title-page address,
 // named by their label, image alt text or text. A label may add details after
 // the name ("Dune, Movie, 2021"), but a longer name never matches a shorter one.
+// Also reports the page's search box, for services whose search link drops the
+// query (Disney+), so Belvedere can type the title in instead.
+const SEARCH_INPUT = 'input[type=search], input[name=q], input#search-input, input[data-testid*="search" i], input[aria-label*="search" i], input[placeholder*="search" i]';
 const GENERIC = `(() => {
     ${NORM}
     const title = __TITLE__, year = __YEAR__, re = new RegExp(__HREF__, 'i');
+    const input = document.querySelector('${SEARCH_INPUT}');
+    const box = { input: Boolean(input), value: input ? input.value : '' };
     const links = [...document.querySelectorAll('a[href]')].filter(a => re.test(a.href));
-    if (!links.length) return { ready: false };
-    const head = l => String(l).split(/\\s*(?:,|\\(|\\||\\s[-–—]\\s|\\n)\\s*/)[0];
+    if (!links.length) return { ready: false, ...box };
+    const head = l => String(l).split(/\\s*(?:,|\\(|\\||\\.\\s|\\s[-–—]\\s|\\n)\\s*/)[0];
     const labels = a => [a.getAttribute('aria-label'), a.getAttribute('title'), a.querySelector('img[alt]') && a.querySelector('img[alt]').alt,
       a.querySelector('[aria-label]') && a.querySelector('[aria-label]').getAttribute('aria-label'), a.innerText].filter(Boolean);
     const score = a => {
@@ -58,16 +63,35 @@ const GENERIC = `(() => {
       return year && [year - 1, year, year + 1].some(y => text.includes(String(y))) ? 2 : 1;
     };
     const best = links.map(a => ({ a, s: score(a) })).filter(x => x.s).sort((x, y) => y.s - x.s)[0];
-    return { ready: true, href: best ? best.a.href : null };
+    return { ready: true, href: best ? best.a.href : null, first: links[0].href, ...box };
+  })()`;
+
+// Opens the page's search (the nav's search link or button) when no search box is showing.
+const OPEN_SEARCH = `(() => {
+    const el = document.querySelector('a[href*="/search"], button[aria-label*="search" i], [role=button][aria-label*="search" i], [data-testid*="search" i]:not(input)');
+    if (el) { el.click(); return true; }
+    return false;
+  })()`;
+// Puts the cursor in the search box, emptied, ready for typing.
+const FOCUS_SEARCH = `(() => {
+    const input = document.querySelector('${SEARCH_INPUT}');
+    if (!input) return false;
+    input.focus();
+    input.select();
+    return document.activeElement === input;
   })()`;
 
 // href: a service's title-page address. rewrite: turns a result link into the
-// title's page where the result link would start playback instead.
+// title's page where the result link would start playback instead. type: the
+// service's search link loses the query, so the title is typed into its search
+// box (after any "Who's watching?" screen). firstResult: once the typed search has
+// settled, take the top result if no label matched (Disney+ labels its tiles
+// inconsistently).
 const IN_PAGE = {
   prime: { script: PRIME, href: '^https://www\\.amazon\\.com/gp/video/detail/' },
   netflix: { href: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:watch|title)/\\d+', rewrite: h => h.replace(/\/(?:watch|title)\/(\d+).*$/, '/title/$1') },
   max: { href: '^https://play\\.hbomax\\.com/(?:movie|show|series|feature|standalone|mini-series|video)/[^/?#]+' },
-  disney: { href: '^https://www\\.disneyplus\\.com/(?:[a-z]{2}-[a-z]{2}/)?(?:browse/entity-|movies/|series/)' },
+  disney: { href: '^https://www\\.disneyplus\\.com/(?:[a-z]{2}-[a-z]{2}/)?(?:browse/entity-|movies/|series/)', type: true, firstResult: true },
   hulu: { href: '^https://www\\.hulu\\.com/(?:movie|series)/[^/?#]+' },
   appletv: { href: '^https://tv\\.apple\\.com/(?:[a-z]{2}/)?(?:movie|show)/' },
   peacock: { href: '^https://www\\.peacocktv\\.com/watch/asset/' },
@@ -75,7 +99,9 @@ const IN_PAGE = {
   tubi: { href: '^https://tubitv\\.com/(?:movies|series)/\\d+' }
 };
 
-const WAIT_MS = 15000;
+const WAIT_MS = 15000;          // looking for a match on a search page
+const PROFILE_WAIT_MS = 90000;  // time allowed for choosing a profile first (typed searches)
+const SETTLE_MS = 3000;         // typed search: wait before taking the top result
 
 // Runs a service's finder on its open search page and moves to the title's page
 // when one matches. Leaves the search page as it is otherwise, and stops once a
@@ -83,12 +109,15 @@ const WAIT_MS = 15000;
 function inPage(serviceId, wc, item) {
   const cfg = IN_PAGE[serviceId];
   if (!cfg || !item || !item.title) return false;
+  const title = String(item.title);
   const code = (cfg.script || GENERIC)
-    .replace('__TITLE__', JSON.stringify(String(item.title)))
+    .replace('__TITLE__', JSON.stringify(title))
     .replace('__YEAR__', JSON.stringify(Number(item.year) || null))
     .replace('__HREF__', JSON.stringify(cfg.href));
   const allowed = new RegExp(cfg.href, 'i');
   const started = Date.now();
+  let typedAt = 0, searchOpenedAt = 0;
+  const norm = s => String(s || '').trim().toLowerCase();
   const tick = async () => {
     if (wc.isDestroyed()) return;
     if (allowed.test(wc.getURL())) return; // already on a title's page
@@ -97,8 +126,21 @@ function inPage(serviceId, wc, item) {
       wc.loadURL(cfg.rewrite ? cfg.rewrite(res.href) : res.href);
       return;
     }
-    // Results can arrive in stages (suggestions first), so keep looking for a while.
-    if (Date.now() - started < WAIT_MS) setTimeout(tick, 600);
+    const now = Date.now();
+    if (cfg.type && res) {
+      if (typedAt && cfg.firstResult && res.first && allowed.test(res.first) && now - typedAt > SETTLE_MS) { wc.loadURL(res.first); return; }
+      if (res.input && norm(res.value) !== norm(title)) {
+        if (await wc.executeJavaScript(FOCUS_SEARCH, true).catch(() => false)) {
+          wc.insertText(title); // real typing, which the site's own search reacts to
+          typedAt = now;
+        }
+      } else if (!res.input && now - searchOpenedAt > 4000) {
+        // Not on the search page (a profile was just chosen, say): open it.
+        if (await wc.executeJavaScript(OPEN_SEARCH, true).catch(() => false)) searchOpenedAt = now;
+      }
+    }
+    const limit = cfg.type ? (typedAt ? typedAt + WAIT_MS : started + PROFILE_WAIT_MS) : started + WAIT_MS;
+    if (now < limit) setTimeout(tick, 600);
   };
   wc.once('did-finish-load', () => setTimeout(tick, 400));
   return true;

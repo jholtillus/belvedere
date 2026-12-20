@@ -18,6 +18,7 @@ const DEAD = 0.18;
 const POINTER_IDLE_MS = 3000;
 
 let enabled = false;
+let quick = {};          // controller button -> 'blackout' | 'mute', set in Settings → Remote
 let pointer = { x: 0, y: 0, shownAt: 0 };
 let cursor = null;
 const held = new Map(); // button -> { since, last }
@@ -67,7 +68,8 @@ function poll() {
       if (!b.pressed) { held.delete(i); return; }
       if (!state) {
         held.set(i, { since: now, last: now });
-        if (i === BTN.A) ipcRenderer.send('pad:action', pointerActive(now) ? 'click' : 'select', Math.round(pointer.x), Math.round(pointer.y));
+        if (quick[i]) ipcRenderer.send('pad:action', quick[i]);
+        else if (i === BTN.A) ipcRenderer.send('pad:action', pointerActive(now) ? 'click' : 'select', Math.round(pointer.x), Math.round(pointer.y));
         else if (PRESS[i]) ipcRenderer.send('pad:action', PRESS[i]);
       } else if (REPEATS.has(i) && now - state.since > 400 && now - state.last > 110) {
         state.last = now;
@@ -80,5 +82,6 @@ function poll() {
 
 ipcRenderer.invoke('pad:config').then(cfg => {
   enabled = Boolean(cfg && cfg.enabled);
+  quick = (cfg && cfg.quick) || {};
   if (enabled) requestAnimationFrame(poll);
 }).catch(() => {});

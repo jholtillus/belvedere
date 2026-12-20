@@ -13,7 +13,8 @@
     "preview": "node scripts/preview-server.js",
     "dist": "node scripts/fetch-wireproxy.js --required && electron-builder --win nsis",
     "publish": "node scripts/fetch-wireproxy.js --required && electron-builder --win nsis --publish always",
-    "postinstall": "node scripts/fetch-wireproxy.js"
+    "postinstall": "node scripts/fetch-wireproxy.js",
+    "sign:dev": "node scripts/sign-dev.js"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",

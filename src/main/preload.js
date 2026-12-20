@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('belvedere', {
     setName: n => call('tunnel:setName', n), setServices: ids => call('tunnel:setServices', ids), test: () => call('tunnel:test'),
     setMode: m => call('tunnel:setMode', m), setCountry: c => call('tunnel:setCountry', c), where: () => call('tunnel:where')
   },
+  quick: { press: action => call('quick:press', action), state: () => call('quick:state'), learning: on => call('quick:learning', on), onState: on('quick:state') },
   reviews: {
     lookup: (source, item) => call('reviews:lookup', source, item), show: (url, b) => call('reviews:show', url, b), bounds: b => call('reviews:bounds', b),
     focus: () => call('reviews:focus'), hide: () => call('reviews:hide'), external: () => call('reviews:external'), onEvent: on('reviews:event')

@@ -116,12 +116,15 @@ export async function render(el) {
       else actions = [
         btn('Sign in', { cls: 'accent', icon: icon('users'), onClick: async () => { await signInFlow(s); paint(); } }),
         s.detection === 'manual' ? btn('Already signed in', { cls: 'ghost', onClick: async () => { state.services = await configureSignedIn(s.id); paint(); } }) : null];
+      const unsigned = s.unsignedPlayer && !isBlocked
+        ? h('span.service-route.warn', icon('info'), s.packaged ? 'Won’t play: this copy isn’t DRM-signed (see the README)' : 'Won’t play until you run npm run sign:dev')
+        : null;
       const via = s.routed && tunnelName ? h('span.service-route', icon('globe'), `Opens via ${tunnelName}`)
         : s.region ? h('span.service-route', icon('globe'), `Opens in ${countryName(s.region)}`) : null;
       return h('article.service-tile', { 'data-nav-group': '' },
         h('header',
           h('span.service-mark', { style: { background: s.color } }, s.name.slice(0, 1)),
-          h('div', { style: { minWidth: 0 } }, h('h3', s.name), statusEl, via)),
+          h('div', { style: { minWidth: 0 } }, h('h3', s.name), statusEl, via, unsigned)),
         h('div.btn-row', actions));
     }));
   };

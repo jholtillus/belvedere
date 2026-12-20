@@ -3,11 +3,18 @@
 // Each service has its own persistent browser partition, so logins survive
 // restarts and ad reduction and the region connection can be set per service.
 const path = require('path');
-const { BrowserWindow, session, ipcMain } = require('electron');
+const { app, BrowserWindow, session, ipcMain } = require('electron');
 const store = require('./store');
 const adblock = require('./adblock');
 const tunnel = require('./tunnel');
 const deeplinks = require('./deeplinks');
+const quick = require('./quick');
+const fs = require('fs');
+
+// castlabs EVS writes the VMP signature next to the executable. Netflix refuses
+// to play in an unsigned player; most other services play at lower quality.
+const vmpSigned = () => { try { return fs.existsSync(`${process.execPath}.sig`); } catch { return false; } };
+const NEEDS_VMP = new Set(['netflix']);
 
 // tmdbProviderIds map to TMDB "watch provider" ids (data supplied by JustWatch).
 const SERVICES = [
@@ -95,7 +102,8 @@ async function list() {
   const saved = store.get('services');
   return Promise.all(SERVICES.map(async svc => {
     const cfg = saved[svc.id] || {};
-    const extras = { adReduction: adReductionOn(svc.id), routed: tunnel.routes(svc.id), region: tunnel.expects(svc.id) };
+    const extras = { adReduction: adReductionOn(svc.id), routed: tunnel.routes(svc.id), region: tunnel.expects(svc.id),
+      unsignedPlayer: NEEDS_VMP.has(svc.id) && process.platform === 'win32' && !vmpSigned(), packaged: app.isPackaged };
     // Free services (Tubi, Pluto TV) play without an account, so they count as ready.
     if (svc.free) return { ...svc, ...extras, enabled: true, signedIn: true, detection: 'free' };
     const detected = await detectSignedIn(svc).catch(() => null);
@@ -122,9 +130,13 @@ function openWindow(id, url, { fullscreen, parent }) {
   const win = new BrowserWindow({ parent, fullscreen, backgroundColor: '#0B0F15', autoHideMenuBar: true, show: false, webPreferences });
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !keyHandler) return;
+    const action = keyHandler(input);
+    // Quick buttons (black screen, mute) work on any key they are set to; while
+    // the screen is black, any key brings it back.
+    const quickAction = action === 'blackout' || action === 'mute' ? action : quick.isBlackout() ? 'lift' : null;
+    if (quickAction && quick.handle(quickAction, win)) { event.preventDefault(); return; }
     // Backspace and printable keys belong to the site (search boxes, sign-in forms).
     if (input.key === 'Backspace' || input.key.length === 1) return;
-    const action = keyHandler(input);
     if (action === 'home') { event.preventDefault(); win.close(); }
     else if (action === 'back') { event.preventDefault(); goBack(win, input.shift); }
   });
@@ -256,7 +268,14 @@ const extraFor = wc => { for (const [p, hnd] of extraTargets) if (wc.session ===
 function registerPadBridge() {
   const padEnabled = () => store.get('remote').device === 'xbox';
   const isService = wc => SERVICES.some(s => wc.session === session.fromPartition(`persist:svc-${s.id}`)) || Boolean(extraFor(wc));
-  ipcMain.handle('pad:config', event => ({ enabled: isService(event.sender) && padEnabled() }));
+  // Controller buttons set to the quick actions (keymap entries such as "Pad6").
+  const padQuick = () => {
+    const map = store.get('remote').keymap || {};
+    const out = {};
+    for (const action of ['blackout', 'mute']) for (const k of map[action] || []) { const m = /^Pad(\d+)$/.exec(k); if (m) out[m[1]] = action; }
+    return out;
+  };
+  ipcMain.handle('pad:config', event => ({ enabled: isService(event.sender) && padEnabled(), quick: padQuick() }));
   ipcMain.on('pad:pointer', (event, x, y) => {
     if (!isService(event.sender) || !padEnabled()) return;
     event.sender.sendInputEvent({ type: 'mouseMove', x, y });
@@ -268,6 +287,8 @@ function registerPadBridge() {
   ipcMain.on('pad:action', (event, action, x, y) => {
     if (!isService(event.sender) || !padEnabled()) return;
     const wc = event.sender;
+    const quickAction = action === 'blackout' || action === 'mute' ? action : quick.isBlackout() ? 'lift' : null;
+    if (quickAction && quick.handle(quickAction, BrowserWindow.fromWebContents(wc))) return;
     const extra = extraFor(wc);
     if (extra && (action === 'back' || action === 'home')) return extra[action](wc);
     const win = BrowserWindow.fromWebContents(wc);

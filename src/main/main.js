@@ -12,6 +12,7 @@ const updater = require('./updater');
 const parental = require('./parental');
 const tunnel = require('./tunnel');
 const reviews = require('./reviews');
+const quick = require('./quick');
 
 const isDev = process.argv.includes('--dev');
 let win = null;
@@ -26,10 +27,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true, bypassCSP: false } }
 ]);
 
-// Bluetooth remotes arrive as keyboard (HID) input; reuse the user's key map in service windows.
+// Bluetooth remotes arrive as keyboard (HID) input; reuse the user's key map in
+// service windows and for the quick buttons (black screen, mute).
 function remoteAction(input) {
   const map = store.get('remote').keymap || store.DEFAULTS.remote.keymap;
-  for (const action of ['back', 'home']) {
+  for (const action of ['blackout', 'mute', 'back', 'home']) {
     const keys = map[action] || [];
     if (keys.includes(input.key) || keys.includes(input.code)) return action;
   }
@@ -70,6 +72,14 @@ function createWindow() {
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('render-process-gone', (_e, d) => { log.error(`Renderer gone: ${d.reason}`); if (d.reason !== 'clean-exit') win.reload(); });
   reviews.init(win, payload => win && !win.isDestroyed() && win.webContents.send('reviews:event', payload));
+  quick.init(payload => win && !win.isDestroyed() && win.webContents.send('quick:state', payload));
+  // Quick buttons work on every screen; while the screen is black, any key brings it back.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.isAutoRepeat || quick.isLearning()) return;
+    const action = remoteAction(input);
+    const quickAction = action === 'blackout' || action === 'mute' ? action : quick.isBlackout() ? 'lift' : null;
+    if (quickAction && quick.handle(quickAction, win)) event.preventDefault();
+  });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   if (isDev) win.webContents.openDevTools({ mode: 'detach' });
 }
@@ -154,6 +164,9 @@ function registerIpc() {
   });
 
   // Streaming services
+  handle('quick:press', action => (['blackout', 'mute', 'lift'].includes(action) ? (quick.handle(action, win), quick.state()) : quick.state()));
+  handle('quick:state', () => quick.state());
+  handle('quick:learning', on => { quick.setLearning(on); return true; });
   handle('services:list', () => services.list());
   handle('services:configure', (id, patch) => { requireAdmin(); return services.configure(id, patch); });
   handle('services:signIn', (id, o) => services.signIn(id, win, { skipRegionCheck: Boolean(o && o.skipRegionCheck) }));
@@ -326,6 +339,7 @@ app.whenReady().then(async () => {
   library.useCatalog(catalog);
   services.setKeyHandler(remoteAction);
   services.registerPadBridge();
+  quick.prepare();
   registerIpc();
   updater.init((ch, payload) => win && win.webContents.send(ch, payload));
   createWindow();

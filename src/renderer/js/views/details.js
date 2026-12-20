@@ -32,20 +32,45 @@ function launch(serviceId, title) {
   openService(serviceId, { query: title });
 }
 
-function offersBlock(detail) {
+// Included = part of a subscription, free, or free with ads. Rentals and
+// purchases are kept out of the way, behind the "Rent or buy" menu.
+const INCLUDED_KINDS = ['flatrate', 'free', 'ads'];
+const KIND_LABEL = { flatrate: 'Subscription', free: 'Free', ads: 'Free with ads', rent: 'Rent', buy: 'Buy' };
+
+function offerGroups(detail, kinds) {
   const mine = new Set(activeServices().map(s => s.id));
   const groups = new Map();
-  for (const o of detail.offers) { if (!groups.has(o.label)) groups.set(o.label, []); groups.get(o.label).push(o); }
-  if (!groups.size) return h('p', 'No streaming availability found in your region.');
+  for (const o of detail.offers.filter(o => kinds.includes(o.kind))) {
+    const label = KIND_LABEL[o.kind] || o.label;
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(o);
+  }
   return h('div.offer-groups', [...groups].map(([label, offers]) =>
-    h('div.offer-group', { 'data-nav-group': '' }, h('span', label), offers.map(o => {
+    h('div.offer-group', { 'data-nav-group': '' }, h('span.offer-label', label), h('div.offer-list', offers.map(o => {
       const svc = o.serviceId && serviceById(o.serviceId);
       const usable = svc && mine.has(svc.id);
       const logo = o.logo ? h('img', { src: o.logo, alt: '' }) : h('span.logo', { style: { background: svc ? svc.color : 'var(--surface-4)' } }, o.providerName.slice(0, 1));
       return usable
-        ? h('button.offer', { 'data-nav': '', type: 'button', on: { click: () => launch(svc.id, detail.title) } }, logo, o.providerName)
-        : h('span.offer.inactive', logo, o.providerName);
-    }))));
+        ? h('button.offer', { 'data-nav': '', type: 'button', on: { click: () => launch(svc.id, detail.title) } }, logo, h('span.offer-name', o.providerName))
+        : h('span.offer.inactive', logo, h('span.offer-name', o.providerName));
+    })))));
+}
+
+const rentals = detail => detail.offers.filter(o => !INCLUDED_KINDS.includes(o.kind));
+
+function rentalMenu(detail) {
+  const ov = openOverlay(h('div.modal.wide',
+    h('h3', 'Rent or buy'),
+    h('p', `${detail.title} is also available to rent or buy. These cost extra and are not part of your subscriptions.`),
+    offerGroups(detail, ['rent', 'buy']),
+    h('div.btn-row', btn('Close', { cls: 'accent', onClick: () => ov.close(), attrs: { 'data-nav-autofocus': '' } }))));
+}
+
+function offersBlock(detail) {
+  const included = detail.offers.filter(o => INCLUDED_KINDS.includes(o.kind));
+  return included.length
+    ? offerGroups(detail, INCLUDED_KINDS)
+    : h('p', rentals(detail).length ? 'Not included with any subscription or free service. It may be available to rent or buy.' : 'No streaming availability found in your region.');
 }
 
 async function streamDetails(el, item) {
@@ -55,13 +80,14 @@ async function streamDetails(el, item) {
   catch { d = { ...item, offers: [], genres: [] }; }
   el.replaceChildren();
   let allowed = isAllowed({ ...d, source: d.rating ? 'catalog' : 'stream' });
-  const primary = d.offers.find(o => ['flatrate', 'free', 'ads'].includes(o.kind) && activeServices().some(s => s.id === o.serviceId)) ||
-                  d.offers.find(o => activeServices().some(s => s.id === o.serviceId));
+  // The main Watch button only ever points at something you can watch at no extra cost.
+  const primary = d.offers.find(o => INCLUDED_KINDS.includes(o.kind) && activeServices().some(s => s.id === o.serviceId));
   const paint = () => {
     const actions = allowed
       ? h('div.btn-row', { 'data-nav-group': '' },
           primary ? btn(`Watch on ${serviceById(primary.serviceId).name}`, { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => launch(primary.serviceId, d.title) }) : null,
           listButton(item),
+          rentals(d).length ? btn(`Rent or buy (${rentals(d).length})`, { cls: 'ghost lg', icon: icon('menu'), onClick: () => rentalMenu(d) }) : null,
           d.justWatchLink ? btn('All options', { cls: 'ghost lg', icon: icon('external'), onClick: () => api.app.openExternal(d.justWatchLink) }) : null)
       : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } },
           h('div.lock-note', icon('lock'), `Rated ${d.rating || 'unrated'}, which is above this profile’s limit.`),

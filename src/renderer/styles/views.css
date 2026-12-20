@@ -41,9 +41,11 @@
 .details-info .btn-row { margin-top: var(--s-3); }
 .section-label { margin-top: var(--s-5); font-family: var(--font-caps); font-size: var(--fs-sm); color: var(--accent); text-transform: uppercase; letter-spacing: 0.16em; font-weight: 400; }
 .offer-groups { display: flex; flex-direction: column; gap: var(--s-4); }
-.offer-group { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }
-.offer-group > span { width: 8rem; color: var(--text-2); font-size: var(--fs-sm); }
-.offer { display: inline-flex; align-items: center; gap: var(--s-3); height: 3rem; padding: 0 var(--s-4) 0 var(--s-2); border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--hairline); font-size: var(--fs-sm); font-weight: 540; }
+.offer-group { display: flex; align-items: flex-start; gap: var(--s-4); }
+.offer-label { flex: none; width: 8rem; min-height: 3rem; display: flex; align-items: center; color: var(--text-2); font-size: var(--fs-sm); }
+.offer-list { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--s-3); }
+.offer-name { white-space: nowrap; }
+.offer { flex: none; display: inline-flex; align-items: center; gap: var(--s-3); height: 3rem; padding: 0 var(--s-4) 0 var(--s-2); border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--hairline); font-size: var(--fs-sm); font-weight: 540; }
 .offer img, .offer .logo { width: 2rem; height: 2rem; border-radius: 0.5rem; flex: none; }
 .offer .logo { display: grid; place-items: center; font-size: var(--fs-xs); font-weight: 700; color: #fff; }
 .offer.inactive { color: var(--text-3); }

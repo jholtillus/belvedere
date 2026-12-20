@@ -9,8 +9,11 @@ import { state, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
 const INCLUDED = ['subscription', 'free', 'ads'];
 
 const THIS_YEAR = new Date().getFullYear();
-const YEARS = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2015, 2020, ...Array.from({ length: Math.max(0, THIS_YEAR - 2020) }, (_, i) => 2021 + i)];
-export const PRICE = [['subscription', 'Subscription'], ['free', 'Free'], ['ads', 'With ads'], ['rent', 'Rent'], ['buy', 'Buy']];
+// Five-year steps from 1950 to the current five-year block.
+const YEARS = Array.from({ length: Math.floor((THIS_YEAR - 1950) / 5) + 1 }, (_, i) => 1950 + i * 5);
+export const PRICE = [['subscription', 'Subscription'], ['free', 'Free'], ['ads', 'Free with ads']];
+// Rentals and purchases cost extra, so they are off by default and kept behind their own menu.
+export const PAID = [['rent', 'Rent'], ['buy', 'Buy']];
 export const SORTS = [['popularity.desc', 'Popular'], ['vote_average.desc', 'Top rated'], ['primary_release_date.desc', 'Newest'], ['revenue.desc', 'Box office']];
 
 export function defaultFilters(type = 'movie') {
@@ -31,11 +34,22 @@ export function openFilters(current, genres, onApply) {
   const svcList = state.services.filter(s => !(state.profile?.blockedServices || []).includes(s.id));
   const section = (title, ...body) => h('section.filter-section', h('h4', title), ...body);
 
+  const paidChips = h('div.chip-set.paid-chips', { 'data-nav-group': '' }, PAID.map(([v, l]) => chip(l, f.monetization.includes(v), on => { f.monetization = toggleIn(f.monetization, v, on); })));
+  let paidOpen = PAID.some(([v]) => f.monetization.includes(v));
+  const paidToggle = btn('', { cls: 'ghost sm paid-toggle', onClick: () => { paidOpen = !paidOpen; paintPaid(); } });
+  const paidMenu = h('div.paid-menu', h('div', { 'data-nav-group': '' }, paidToggle), paidChips);
+  const paintPaid = () => {
+    paidToggle.replaceChildren(icon(paidOpen ? 'minus' : 'plus'), paidOpen ? 'Hide rent and buy' : 'Rent or buy');
+    paidChips.hidden = !paidOpen;
+  };
+  paintPaid();
+
   const body = h('div.drawer-body',
     section('Services',
       h('div.chip-set', { 'data-nav-group': '' }, svcList.map(s => chip(s.name, f.services.includes(s.id), on => { f.services = toggleIn(f.services, s.id, on); }, { color: s.color })))),
     section('Price',
-      h('div.chip-set', { 'data-nav-group': '' }, PRICE.map(([v, l]) => chip(l, f.monetization.includes(v), on => { f.monetization = toggleIn(f.monetization, v, on); })))),
+      h('div.chip-set', { 'data-nav-group': '' }, PRICE.map(([v, l]) => chip(l, f.monetization.includes(v), on => { f.monetization = toggleIn(f.monetization, v, on); }))),
+      paidMenu),
     section('Genres',
       h('div.chip-set', { 'data-nav-group': '' }, genres.map(g => chip(g.name, f.genres.includes(g.id), on => { f.genres = toggleIn(f.genres, g.id, on); })))),
     section('Release year',

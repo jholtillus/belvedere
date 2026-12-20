@@ -53,7 +53,7 @@ export function openReviews(item, sourceId) {
     try {
       const res = await api.reviews.lookup(id, info);
       if (closed || current !== id) return;
-      note.textContent = res.exact ? name : `${name} has no exact match; showing search results.`;
+      note.textContent = res.exact ? `Showing the ${name} review.` : `${name} has no exact match; showing search results.`;
       if (isMock) {
         frame.replaceChildren(h('div.review-wait', h('span', 'Browser preview: the review page appears here in the app.'), h('code', res.url)));
         return;

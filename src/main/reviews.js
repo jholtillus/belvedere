@@ -19,15 +19,19 @@ const SOURCES = {
       return [`/${base}/${slug}/`, year && `/${base}/${slug}-${year}/`];
     },
     match: /^\/(movie|tv)-reviews\/[^/]+\/?$/,
+    years: ({ text }) => [...text.matchAll(/(?:Release Date|Premiere Date)[^0-9]{0,40}\d{1,2},\s*((?:19|20)\d{2})/gi)].map(m => Number(m[1])),
     search: q => `https://www.pluggedin.com/?s=${encodeURIComponent(q)}`
   },
   kidsinmind: {
     name: 'Kids-In-Mind', origin: 'https://kids-in-mind.com',
     paths: ({ bare, year }) => {
       const dir = /^[a-z]/.test(bare) ? bare[0] : '0';
-      return [`/${dir}/${bare}-parents-guide-movie-review-rating.htm`, year && `/${dir}/${bare}-${year}-parents-guide-movie-review-rating.htm`];
+      // Newer reviews use the long form; older ones are /a/arrival2016.htm.
+      return [`/${dir}/${bare}-parents-guide-movie-review-rating.htm`, year && `/${dir}/${bare}-${year}-parents-guide-movie-review-rating.htm`,
+        year && `/${dir}/${bare.replace(/-/g, '')}${year}.htm`];
     },
-    match: /parents-guide-movie-review-rating\.htm$/,
+    match: /(parents-guide-movie-review-rating\.htm|^\/[a-z0-9]\/[a-z0-9]+(19|20)\d{2}\.htm)$/,
+    years: ({ text }) => [...text.matchAll(/\[((?:19|20)\d{2})\]/g)].slice(0, 1).map(m => Number(m[1])),
     search: null // no site search: use a site-restricted web search
   },
   commonsense: {
@@ -37,6 +41,7 @@ const SOURCES = {
       return [`/${base}/${slug}`, `/${base}/${slug}-0`, `/${base}/${slug}-1`];
     },
     match: /^\/(movie|tv)-reviews\/[^/]+$/,
+    years: ({ head }) => [...head.matchAll(/\b((?:19|20)\d{2})\b/g)].map(m => Number(m[1])),
     search: q => `https://www.commonsensemedia.org/search/${encodeURIComponent(q)}`
   }
 };
@@ -71,15 +76,22 @@ async function probe(ses, src, path, year) {
   try {
     const res = await ses.fetch(src.origin + path, { redirect: 'follow', signal: AbortSignal.timeout(7000) });
     if (!res.ok) return null;
-    const url = new URL(res.url);
-    if (!src.match.test(url.pathname)) return null;
-    const text = year ? await res.text() : '';
-    return { url: res.url, yearMatch: !year || text.includes(String(year)) };
+    // Electron's fetch can leave res.url empty; fall back to the requested address.
+    const final = res.url || src.origin + path;
+    if (!src.match.test(new URL(final).pathname)) return null;
+    if (!year) return { url: final, year: 'unknown' };
+    // Compare the page's own release year (not years in sidebars or footers).
+    const html = await res.text();
+    const head = html.split('</head>')[0];
+    const text = html.slice(head.length).replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const found = src.years({ head, text });
+    if (!found.length) return { url: final, year: 'unknown' };
+    return { url: final, year: found.some(y => Math.abs(y - year) <= 1) ? 'match' : 'other' };
   } catch { return null; }
 }
 
 // Asks DuckDuckGo's plain-HTML results for the first review page on the site.
-async function webSearch(ses, src, title, year) {
+async function webSearch(ses, src, title, year, slugs) {
   const q = `site:${new URL(src.origin).hostname} ${title}${year ? ` ${year}` : ''}`;
   try {
     const res = await ses.fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(8000) });
@@ -90,7 +102,8 @@ async function webSearch(ses, src, title, year) {
     for (const link of links) {
       try {
         const u = new URL(link);
-        if (u.hostname.replace(/^www\./, '') === host && src.match.test(u.pathname)) return u.href;
+        // Only accept a page whose address carries the title, not any review on the site.
+        if (u.hostname.replace(/^www\./, '') === host && src.match.test(u.pathname) && slugs.some(sl => sl && u.pathname.includes(sl))) return u.href;
       } catch { /* not a URL */ }
     }
   } catch { /* offline or blocked */ }
@@ -116,11 +129,10 @@ async function lookup(sourceId, item) {
   const hits = await Promise.all(paths.map(p => probe(ses, src, p, year)));
 
   let result = null;
-  const best = hits.find(hit => hit && hit.yearMatch);
+  const best = hits.find(hit => hit && hit.year === 'match') || hits.find(hit => hit && hit.year === 'unknown');
   if (best) result = { url: best.url, exact: true };
-  else if (hits[0] && !year) result = { url: hits[0].url, exact: true };
   if (!result) {
-    const found = await webSearch(ses, src, title, year);
+    const found = await webSearch(ses, src, title, year, variants.flatMap(v => [v.bare, v.bare.replace(/-/g, '')]));
     if (found) result = { url: found, exact: true };
   }
   if (!result) {

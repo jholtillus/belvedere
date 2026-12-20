@@ -13,6 +13,7 @@ const parental = require('./parental');
 const tunnel = require('./tunnel');
 const reviews = require('./reviews');
 const quick = require('./quick');
+const history = require('./history');
 
 const isDev = process.argv.includes('--dev');
 let win = null;
@@ -44,7 +45,14 @@ function openExternal(url) {
 
 function publicProfile(p) {
   const { pinHash, ...rest } = p;
-  return { ...rest, hasPin: Boolean(pinHash) };
+  return { ...rest, hasPin: Boolean(pinHash), isMain: isMainProfile(p) };
+}
+
+// The Main profile: the one Belvedere creates first (or, if it was removed, the
+// first adult profile).
+function isMainProfile(p) {
+  const all = store.get('profiles');
+  return all.some(x => x.id === 'p-main') ? p.id === 'p-main' : p.id === (all.find(x => x.kind === 'adult') || all[0] || {}).id;
 }
 
 function activeProfile() {
@@ -167,6 +175,12 @@ function registerIpc() {
   handle('quick:press', action => (['blackout', 'mute', 'lift'].includes(action) ? (quick.handle(action, win), quick.state()) : quick.state()));
   handle('quick:state', () => quick.state());
   handle('quick:learning', on => { quick.setLearning(on); return true; });
+  // Watch history: recorded on every profile; only the Main profile may read or edit it.
+  const requireMain = () => { const p = activeProfile(); if (!p || !isMainProfile(p)) throw new Error('MAIN_ONLY'); };
+  handle('history:add', entry => history.add({ ...(entry || {}), source: 'local' }, activeProfile()));
+  handle('history:list', () => { requireMain(); return history.list(); });
+  handle('history:remove', ids => { requireMain(); requireAdmin(); return history.remove(ids); });
+  handle('history:clear', profileId => { requireMain(); requireAdmin(); return history.clear(typeof profileId === 'string' ? profileId : null); });
   handle('services:list', () => services.list());
   handle('services:configure', (id, patch) => { requireAdmin(); return services.configure(id, patch); });
   handle('services:signIn', (id, o) => services.signIn(id, win, { skipRegionCheck: Boolean(o && o.skipRegionCheck) }));
@@ -178,6 +192,7 @@ function registerIpc() {
     const o = opts || {};
     const it = o.item && typeof o.item === 'object' ? o.item : null;
     const item = it && typeof it.title === 'string' ? { title: it.title.slice(0, 200), year: Number(it.year) || null, type: it.type === 'tv' ? 'tv' : 'movie' } : null;
+    if (item) history.add({ ...item, source: 'stream', service: id, tmdbId: it.tmdbId, poster: it.poster }, p);
     return services.launch(id, { query: typeof o.query === 'string' ? o.query : undefined, url: typeof o.url === 'string' && /^https:\/\//.test(o.url) ? o.url : undefined, item, skipRegionCheck: Boolean(o.skipRegionCheck) }, win);
   });
   handle('services:setAdReduction', (id, on) => { requireAdmin(); return services.setAdReduction(id, on); });
@@ -225,6 +240,7 @@ function registerIpc() {
   handle('catalog:details', (type, id) => catalog.details(type, id));
   handle('catalog:genres', t => catalog.genres(t));
   handle('catalog:ratings', items => catalog.ratings(items));
+  handle('catalog:providers', items => catalog.providers(items));
   handle('catalog:test', () => catalog.test());
   handle('catalog:config', () => { const c = store.get('catalog'); return { ...c, tmdbApiKey: c.tmdbApiKey ? '••••' + c.tmdbApiKey.slice(-4) : '', hasKey: Boolean(c.tmdbApiKey) }; });
   handle('catalog:setConfig', patch => { requireAdmin(); store.update('catalog', c => ({ ...c, ...patch })); return true; });

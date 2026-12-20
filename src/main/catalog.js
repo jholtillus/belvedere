@@ -124,7 +124,7 @@ async function matchLocal(item) {
   if (!r) return null;
   const d = await details(type, r.id).catch(() => null);
   const base = d || normalize(r, type);
-  return { tmdbId: base.tmdbId, poster: base.poster, backdrop: base.backdrop, overview: base.overview, genres: base.genres || [], score: base.score, rating: d ? d.rating : null, year: base.year };
+  return { tmdbId: base.tmdbId, poster: base.poster, backdrop: base.backdrop, overview: base.overview, genres: base.genres || [], score: base.score, rating: d ? d.rating : null, year: base.year, runtime: d ? d.runtime : null };
 }
 
 function hasKey() { return Boolean(cfg().tmdbApiKey); }
@@ -139,4 +139,29 @@ async function test() {
   return true;
 }
 
-module.exports = { discover, trending, search, details, genres, matchLocal, hasKey, ratings, test };
+// Where each title streams in the user's region (subscription, free or with ads),
+// as Belvedere service ids, for labelling Discover results. Discover itself only
+// filters by service; it doesn't say which one each result is on.
+async function providers(items) {
+  const { region } = cfg();
+  const out = {};
+  const queue = (items || []).filter(i => i && i.tmdbId && (i.type === 'movie' || i.type === 'tv')).slice(0, 60);
+  const worker = async () => {
+    for (let i = queue.shift(); i; i = queue.shift()) {
+      try {
+        const data = await tmdb(`/${i.type}/${i.tmdbId}/watch/providers`);
+        const wp = data.results?.[region] || {};
+        const ids = [];
+        for (const kind of ['flatrate', 'free', 'ads']) for (const p of wp[kind] || []) {
+          const svc = services.SERVICES.find(sv => sv.tmdbProviderIds.includes(p.provider_id));
+          if (svc && !ids.includes(svc.id)) ids.push(svc.id);
+        }
+        out[`${i.type}-${i.tmdbId}`] = ids;
+      } catch { /* leave unlabelled */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return out;
+}
+
+module.exports = { discover, trending, search, details, genres, matchLocal, hasKey, ratings, test, providers };

@@ -20,7 +20,7 @@ const NEEDS_VMP = new Set(['netflix']);
 const SERVICES = [
   { id: 'netflix', name: 'Netflix', color: '#E50914', home: 'https://www.netflix.com/browse', login: 'https://www.netflix.com/login', search: 'https://www.netflix.com/search?q=', domain: 'netflix.com', authCookies: ['NetflixId', 'SecureNetflixId'], tmdbProviderIds: [8] },
   { id: 'disney', name: 'Disney+', color: '#113CCF', home: 'https://www.disneyplus.com/home', login: 'https://www.disneyplus.com/login', search: 'https://www.disneyplus.com/search?q=', domain: 'disneyplus.com', authCookies: [], signedInUrl: /^https:\/\/www\.disneyplus\.com\/(?:[a-z]{2}-[a-z]{2}\/)?(?:home|browse|select-profile|profiles?|search|watchlist|movies|series|entity-|play\/)/i, tmdbProviderIds: [337] },
-  { id: 'max', name: 'HBO Max', color: '#002BE7', home: 'https://play.hbomax.com/', login: 'https://auth.hbomax.com/login', search: 'https://play.hbomax.com/search?q=', domain: 'hbomax.com', authCookies: [], signedInUrl: /^https:\/\/play\.hbomax\.com\//i, tmdbProviderIds: [1899, 384] },
+  { id: 'max', name: 'HBO Max', color: '#002BE7', home: 'https://play.hbomax.com/', login: 'https://auth.hbomax.com/login', search: 'https://play.hbomax.com/search?q=', domain: 'hbomax.com', authCookies: [], signedInUrl: /^https:\/\/play\.hbomax\.com\//i, signedOutUrl: /^https:\/\/www\.hbomax\.com\/(?!$)/i, tmdbProviderIds: [1899, 384] },
   { id: 'prime', name: 'Prime Video', color: '#00A8E1', home: 'https://www.amazon.com/gp/video/storefront', login: 'https://www.amazon.com/ap/signin?openid.pape.max_auth_age=0&openid.return_to=https%3A%2F%2Fwww.amazon.com%2Fgp%2Fvideo%2Fstorefront&openid.identity=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.assoc_handle=usflex&openid.mode=checkid_setup&openid.claimed_id=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0%2Fidentifier_select&openid.ns=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0', search: 'https://www.amazon.com/s?i=instant-video&k=', domain: 'amazon.com', authCookies: ['at-main', 'sess-at-main'], tmdbProviderIds: [9, 119] },
   { id: 'hulu', name: 'Hulu', color: '#1CE783', home: 'https://www.hulu.com/hub/home', login: 'https://auth.hulu.com/web/login', search: 'https://www.hulu.com/search?q=', domain: 'hulu.com', authCookies: ['_hulu_session'], tmdbProviderIds: [15] },
   { id: 'appletv', name: 'Apple TV+', color: '#A2AAAD', home: 'https://tv.apple.com/', login: 'https://tv.apple.com/login', search: 'https://tv.apple.com/search?term=', domain: 'apple.com', authCookies: ['myacinfo'], tmdbProviderIds: [350] },
@@ -243,6 +243,17 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   playback = openWindow(id, target, { fullscreen: true, parent });
   const flusher = setInterval(() => flush(id), 60 * 1000); // services refresh their login while open
   if (!url && !direct && item) deeplinks.inPage(id, playback.webContents, item); // on from the search to the title's page
+  // HBO Max sends a signed-out visitor from the app to its marketing site, which
+  // refuses app addresses ("Access Denied"). Go to its sign-in page instead.
+  if (svc.signedOutUrl) {
+    const wc = playback.webContents;
+    const guard = (_e, navUrl) => {
+      if (!svc.signedOutUrl.test(navUrl) || wc.isDestroyed()) return;
+      wc.off('did-navigate', guard);
+      wc.loadURL(svc.login);
+    };
+    wc.on('did-navigate', guard);
+  }
   playback.on('closed', () => { playback = null; clearInterval(flusher); flush(id); if (parent && !parent.isDestroyed()) parent.focus(); });
   return true;
 }

@@ -25,6 +25,8 @@ export async function render(el, { item, fromStart }) {
   el.className = 'view flush';
   // R, NC-17, TV-MA and unrated files ask for the settings PIN first (on every profile).
   if (!(await matureGate({ ...item, source: 'local' }))) { router.back(); return; }
+  api.history.add({ title: item.showTitle || item.title, type: item.type, year: item.year || item.meta?.year, itemId: item.id,
+    episode: item.type === 'tv' && item.season ? `S${item.season} E${item.episode}` : null, poster: item.meta?.poster }).catch(() => {});
   const video = h('video', { src: `media://item/${item.id}`, autoplay: true, preload: 'auto', crossorigin: 'anonymous' });
   if (item.subtitles) video.append(h('track', { kind: 'subtitles', src: `media://subs/${item.id}`, srclang: 'en', label: 'Subtitles', default: true }));
 

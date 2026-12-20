@@ -1,7 +1,7 @@
 import { h, btn } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api, isMock } from '../core/bridge.js';
-import { state, refreshLibrary, refreshServices, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
+import { state, refreshLibrary, refreshServices, serviceById, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
 import { toggle, choice, chip, segmented } from '../components/controls.js';
 import { toast, confirm, pinPrompt, openOverlay } from '../core/ui.js';
 import { avatar } from './profiles.js';
@@ -15,8 +15,10 @@ import { libraryEntries } from './library.js';
 const SECTIONS = [
   ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
   ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'tv'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
-  ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
+  ['history', 'Watch history', 'eye'], ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
 ];
+// Sections only the Main profile sees.
+const MAIN_ONLY = new Set(['history']);
 const OPEN_SECTIONS = new Set(['remote', 'updates', 'about']);
 const COLORS = ['#D4B07A', '#D98E6E', '#A9C79E', '#9FB6C9', '#D7A3A8', '#E2BA62'];
 
@@ -402,7 +404,51 @@ async function backupSection(body) {
       } }))));
 }
 
-const RENDER = { streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
+// ---------- Watch history (Main profile only) ----------
+let historyFilter = 'all';
+let historyShown = 50;
+async function historySection(body, repaint) {
+  let list;
+  try { list = await api.history.list(); }
+  catch { body.append(panel('Watch history', 'Only the Main profile can see the watch history.')); return; }
+  const profiles = [...new Map(list.map(e => [e.profileId, e.profileName])).entries()];
+  if (historyFilter !== 'all' && !profiles.some(([id]) => id === historyFilter)) historyFilter = 'all';
+  const shown = list.filter(e => historyFilter === 'all' || e.profileId === historyFilter);
+  const whereOf = e => e.source === 'local' ? 'Library' : (serviceById(e.service)?.name || e.service || 'Streaming');
+  const dayOf = t => {
+    const d = new Date(t), today = new Date();
+    const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400e3);
+    return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+  };
+  const timeOf = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const remove = async e => {
+    try { await api.history.remove([e.id]); toast(`Removed ${e.title} from the history`); repaint(); }
+    catch (err) { toast(errMsg(err), { error: true }); }
+  };
+  const clearShown = async () => {
+    const who = historyFilter === 'all' ? 'every profile' : profiles.find(([id]) => id === historyFilter)?.[1];
+    if (!await confirm({ title: 'Clear the watch history?', message: `Removes ${shown.length} entr${shown.length === 1 ? 'y' : 'ies'} for ${who}. This can’t be undone.`, okLabel: 'Clear', danger: true })) return;
+    try { await api.history.clear(historyFilter === 'all' ? null : historyFilter); toast('Watch history cleared'); repaint(); }
+    catch (err) { toast(errMsg(err), { error: true }); }
+  };
+
+  const rows = [];
+  let lastDay = null;
+  for (const e of shown.slice(0, historyShown)) {
+    const day = dayOf(e.at);
+    if (day !== lastDay) { rows.push(h('div.section-label.history-day', day)); lastDay = day; }
+    rows.push(listRow([e.title, e.episode].filter(Boolean).join(' · '), [whereOf(e), e.profileName, timeOf(e.at)].join(' · '),
+      btn('Remove', { cls: 'sm ghost', icon: icon('trash'), onClick: () => remove(e) })));
+  }
+  body.append(panel('Watch history', 'Every title started in Belvedere, on every profile, from the services and your library. Only the Main profile sees this page.',
+    profiles.length > 1 ? h('div', { style: { marginBottom: 'var(--s-5)' } }, segmented([['all', 'All profiles'], ...profiles.map(([id, name]) => [id, name])], historyFilter, v => { historyFilter = v; historyShown = 50; repaint(); })) : null,
+    shown.length ? h('div.list', rows) : h('p', { style: { color: 'var(--text-3)' } }, 'Nothing watched yet.'),
+    h('div.btn-row', { style: { marginTop: 'var(--s-5)' } },
+      shown.length > historyShown ? btn(`Show more (${shown.length - historyShown})`, { onClick: () => { historyShown += 100; repaint(); } }) : null,
+      shown.length ? btn(historyFilter === 'all' ? 'Clear all' : 'Clear this profile’s history', { cls: 'ghost', icon: icon('trash'), onClick: clearShown }) : null)));
+}
+
+const RENDER = { history: historySection, streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
 
 export async function render(el, params) {
   let section = params.section || 'profiles';
@@ -429,7 +475,8 @@ export async function render(el, params) {
     if (focusPanel) requestAnimationFrame(() => panelEl.querySelector('[data-nav]')?.focus());
   };
 
-  for (const [id, label, ic] of SECTIONS) {
+  if (MAIN_ONLY.has(section) && !state.profile?.isMain) section = 'profiles';
+  for (const [id, label, ic] of SECTIONS.filter(([id]) => !MAIN_ONLY.has(id) || state.profile?.isMain)) {
     const b = h('button', { 'data-nav': '', type: 'button', 'data-section': id, 'data-nav-autofocus': id === section ? '' : null }, icon(ic), label);
     b.addEventListener('click', () => { section = id; show(); });
     nav.append(b);

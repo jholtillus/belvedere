@@ -216,3 +216,6 @@ kbd { display: inline-flex; align-items: center; height: 2rem; padding: 0 var(--
 .review-wait { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-4); color: var(--text-2); text-align: center; padding: var(--s-6); }
 .review-wait code { color: var(--text-3); font-size: var(--fs-sm); word-break: break-all; }
 .region-here { color: var(--text-1); font-weight: 560; padding: 0 var(--s-3); }
+.ends-at { color: var(--accent); }
+.history-day { margin: var(--s-5) 0 var(--s-2); }
+.history-day:first-child { margin-top: 0; }

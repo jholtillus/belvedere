@@ -91,15 +91,15 @@ const FOCUS_SEARCH = `(() => {
     return document.activeElement === input;
   })()`;
 
-// href: a service's title-page address. rewrite: turns a result link into the
-// title's page where the result link would start playback instead. type: the
+// href: a service's title-page address. rewrite: adjusts the result link (Netflix:
+// its player, so the title starts playing rather than opening its preview). type: the
 // service's search link loses the query, so the title is typed into its search
 // box (after any "Who's watching?" screen). firstResult: once the typed search has
 // settled, take the top result if no label matched (Disney+ labels its tiles
 // inconsistently).
 const IN_PAGE = {
   prime: { script: PRIME, href: '^https://www\\.amazon\\.com/gp/video/detail/' },
-  netflix: { href: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:watch|title)/\\d+', rewrite: h => h.replace(/\/(?:watch|title)\/(\d+).*$/, '/title/$1') },
+  netflix: { href: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:watch|title)/\\d+', rewrite: h => h.replace(/\/(?:watch|title)\/(\d+).*$/, '/watch/$1') }, // straight into playback
   max: { href: '^https://play\\.hbomax\\.com/(?:movie|show|series|feature|standalone|mini-series|video)/[^/?#]+' },
   disney: { href: '^https://www\\.disneyplus\\.com/(?:[a-z]{2}-[a-z]{2}/)?(?:browse/entity-|movies/|series/)', type: true, firstResult: true },
   hulu: { href: '^https://www\\.hulu\\.com/(?:movie|series)/[^/?#]+' },

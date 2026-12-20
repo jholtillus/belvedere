@@ -23,6 +23,21 @@ function listButton(item) {
   return b;
 }
 
+// Runtime as "2h 4m", and when it would end if started now, from the PC clock.
+// The end time stays current while the page is open.
+const fmtRuntime = min => (min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? ` ${min % 60}m` : ''}` : `${min} min`);
+function endsAt(minutes) {
+  if (!minutes || minutes <= 0) return null;
+  const el = h('span.ends-at');
+  const paint = () => {
+    const end = new Date(Date.now() + minutes * 60000);
+    el.textContent = `Ends ${end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  };
+  paint();
+  const timer = setInterval(() => { if (!el.isConnected && el.dataset.shown) clearInterval(timer); else { if (el.isConnected) el.dataset.shown = '1'; paint(); } }, 15000);
+  return el;
+}
+
 const sepLine = parts => h('div.meta-line', parts.filter(Boolean).flatMap((m, i) => i ? [h('span.sep'), typeof m === 'string' ? h('span', m) : m] : [typeof m === 'string' ? h('span', m) : m]));
 
 // Unlocks a title above the profile's limit; also counts as the mature-title PIN.
@@ -35,7 +50,7 @@ async function unlock(item) {
 
 async function launch(serviceId, detail) {
   if (!(await matureGate(detail))) return;
-  openService(serviceId, { item: { title: detail.title, year: detail.year, type: detail.type } });
+  openService(serviceId, { item: { title: detail.title, year: detail.year, type: detail.type, tmdbId: detail.tmdbId, poster: detail.poster } });
 }
 
 // Included = part of a subscription, free, or free with ads. Rentals and
@@ -106,7 +121,7 @@ async function streamDetails(el, item) {
         h('div.details-info',
           h('h1', d.title),
           d.tagline ? h('div.tagline', d.tagline) : null,
-          sepLine([d.year && String(d.year), d.rating && h('span.badge', d.rating), d.runtime && `${d.runtime} min`, d.seasons && `${d.seasons} season${d.seasons > 1 ? 's' : ''}`, d.score && `★ ${d.score}`]),
+          sepLine([d.year && String(d.year), d.rating && h('span.badge', d.rating), d.runtime && (d.type === 'tv' ? `${fmtRuntime(d.runtime)} episodes` : fmtRuntime(d.runtime)), endsAt(d.runtime), d.seasons && `${d.seasons} season${d.seasons > 1 ? 's' : ''}`, d.score && `★ ${d.score}`]),
           d.genres?.length ? h('div.meta-line', { style: { color: 'var(--text-3)' } }, d.genres.join(', ')) : null,
           d.overview ? h('p', d.overview) : null,
           actions,
@@ -131,6 +146,10 @@ function localDetails(el, item) {
   const prog = state.progress[item.id];
   const meta = item.meta || (item.episodes || []).find(e => e.meta)?.meta || {};
   const play = (target, fromStart) => router.go('player', { item: target, fromStart });
+  // Length from playback (once played) or the catalog match; the end time counts
+  // from where a resume would start.
+  const runtimeMin = prog && prog.duration ? Math.round(prog.duration / 60) : meta.runtime || null;
+  const leftMin = prog && prog.duration && prog.position > 30 && !prog.watched ? Math.max(1, Math.round((prog.duration - prog.position) / 60)) : runtimeMin;
   const paint = () => {
     el.replaceChildren();
     const isShow = Boolean(item.episodes);
@@ -152,7 +171,8 @@ function localDetails(el, item) {
       artwork(item),
       h('div.details-info',
         h('h1', item.title),
-        sepLine([(item.year || meta.year) && String(item.year || meta.year), h('span.badge', item.rating || 'Unrated'), isShow ? item.sub : 'Local file', meta.score && `★ ${meta.score}`]),
+        sepLine([(item.year || meta.year) && String(item.year || meta.year), h('span.badge', item.rating || 'Unrated'), isShow ? item.sub : 'Local file',
+          !isShow && runtimeMin && fmtRuntime(runtimeMin), !isShow && endsAt(leftMin), meta.score && `★ ${meta.score}`]),
         meta.genres?.length ? h('div.meta-line', { style: { color: 'var(--text-3)' } }, meta.genres.join(', ')) : null,
         meta.overview ? h('p', meta.overview) : null,
         !isShow && item.path ? h('p.file-path', item.offline ? `${item.path} (drive not connected)` : item.path) : null,

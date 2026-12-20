@@ -38,7 +38,7 @@ const library = {
 };
 
 let profiles = [
-  { id: 'p-main', name: 'Jordan', color: '#D4B07A', kind: 'adult', maxMovieRating: 'NC-17', maxTvRating: 'TV-MA', hasPin: false, blockedServices: [], allowLocalUnrated: true },
+  { id: 'p-main', name: 'Jordan', color: '#D4B07A', kind: 'adult', isMain: true, maxMovieRating: 'NC-17', maxTvRating: 'TV-MA', hasPin: false, blockedServices: [], allowLocalUnrated: true },
   { id: 'p-guest', name: 'Guest', color: '#9FB6C9', kind: 'adult', maxMovieRating: 'R', maxTvRating: 'TV-14', hasPin: true, blockedServices: [], allowLocalUnrated: true },
   { id: 'p-kids', name: 'Kids', color: '#F2B872', kind: 'kids', maxMovieRating: 'PG', maxTvRating: 'TV-Y7', hasPin: false, blockedServices: ['max'], allowLocalUnrated: false }
 ];
@@ -100,6 +100,20 @@ export function createMock() {
         onState: fn => { subs.add(fn); return () => subs.delete(fn); }
       };
     })(),
+    history: (() => {
+      const H = Date.now();
+      let list = [
+        { id: 'h1', at: H - 50 * 60e3, title: 'Arrival', type: 'movie', year: 2016, source: 'stream', service: 'netflix', profileId: 'p-main', profileName: 'Jordan' },
+        { id: 'h2', at: H - 26 * 3600e3, title: 'Coastline', type: 'movie', year: 2019, source: 'local', service: null, profileId: 'p-guest', profileName: 'Guest' },
+        { id: 'h3', at: H - 27 * 3600e3, title: 'Bluey', type: 'tv', year: 2018, source: 'stream', service: 'disney', profileId: 'p-kids', profileName: 'Kids' },
+        { id: 'h4', at: H - 4 * 86400e3, title: 'Gremlins', type: 'movie', year: 1984, source: 'stream', service: 'max', profileId: 'p-main', profileName: 'Jordan' }
+      ];
+      return {
+        add: () => wait(null), list: () => wait(list),
+        remove: ids => { const d = new Set([].concat(ids)); list = list.filter(e => !d.has(e.id)); return wait(list); },
+        clear: pid => { list = pid ? list.filter(e => e.profileId !== pid) : []; return wait(list); }
+      };
+    })(),
     reviews: {
       lookup: (source, item) => wait({ url: `https://example.org/${source}/${encodeURIComponent(item.title)}`, exact: source !== 'kidsinmind' }, 500),
       show: () => wait(true), bounds: () => wait(true), focus: () => wait(true), hide: () => wait(true), external: () => wait(true),
@@ -109,6 +123,7 @@ export function createMock() {
       config: () => wait({ hasKey: false, tmdbApiKey: '', region: 'US', language: 'en-US' }), setConfig: () => wait(true),
       ratings: items => wait(items.map(i => ({ ...i, rating: catalog.find(c => c.tmdbId === i.tmdbId)?.rating || null }))), test: () => fail('NETWORK'),
       trending: () => wait(catalog.slice(0, 10)),
+      providers: items => wait(Object.fromEntries(items.map(i => [`${i.type}-${i.tmdbId}`, [catalog.find(c => c.tmdbId === i.tmdbId)?.service].filter(Boolean)])), 300),
       discover: f => {
         let r = catalog.filter(c => (f.type || 'movie') === c.type);
         if (f.services?.length) r = r.filter(c => f.services.includes(c.service));

@@ -20,6 +20,7 @@ const DEFAULTS = {
   library: { folders: [], items: [], lastScan: null, matchMetadata: true },
   progress: {},                  // { [itemKey]: { position, duration, watched, updatedAt } }
   watchlist: {},                 // { [profileId]: [item, …] }
+  history: [],                   // watch history, newest first (see history.js)
   catalog: { tmdbApiKey: '', region: 'US', language: 'en-US' },
   remote: {
     keymap: {

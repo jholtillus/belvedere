@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('belvedere', {
     setMode: m => call('tunnel:setMode', m), setCountry: c => call('tunnel:setCountry', c), where: () => call('tunnel:where')
   },
   quick: { press: action => call('quick:press', action), state: () => call('quick:state'), learning: on => call('quick:learning', on), onState: on('quick:state') },
+  history: { add: e => call('history:add', e), list: () => call('history:list'), remove: ids => call('history:remove', ids), clear: profileId => call('history:clear', profileId) },
   reviews: {
     lookup: (source, item) => call('reviews:lookup', source, item), show: (url, b) => call('reviews:show', url, b), bounds: b => call('reviews:bounds', b),
     focus: () => call('reviews:focus'), hide: () => call('reviews:hide'), external: () => call('reviews:external'), onEvent: on('reviews:event')
@@ -34,7 +35,7 @@ contextBridge.exposeInMainWorld('belvedere', {
     discover: f => call('catalog:discover', f), trending: t => call('catalog:trending', t), search: q => call('catalog:search', q),
     details: (t, id) => call('catalog:details', t, id), genres: t => call('catalog:genres', t),
     config: () => call('catalog:config'), setConfig: p => call('catalog:setConfig', p),
-    ratings: items => call('catalog:ratings', items), test: () => call('catalog:test')
+    ratings: items => call('catalog:ratings', items), providers: items => call('catalog:providers', items), test: () => call('catalog:test')
   },
   library: {
     get: () => call('library:get'), scan: () => call('library:scan'), addFolder: () => call('library:addFolder'),

@@ -18,6 +18,24 @@ function profileLimit(type) {
   return scale.indexOf(limit) === scale.length - 1 ? null : limit;
 }
 
+// Discover results don't say which service each title is on, so look that up
+// afterwards and label each card, as Home does. Prefers the services chosen in
+// the filter, then the profile's other services.
+async function labelSources(items, cards, chosen) {
+  const todo = items.map((item, i) => ({ item, el: cards[i] })).filter(x => !x.item.service);
+  if (!todo.length) return;
+  const found = await api.catalog.providers(todo.map(x => ({ type: x.item.type, tmdbId: x.item.tmdbId }))).catch(() => null);
+  if (!found) return;
+  const order = [...(chosen || []), ...activeServices().map(s => s.id)];
+  for (const { item, el } of todo) {
+    const on = found[`${item.type}-${item.tmdbId}`] || [];
+    const pick = order.find(id => on.includes(id));
+    if (!pick || !el.isConnected) continue;
+    item.service = pick;
+    el.querySelector('.card-sub')?.replaceWith(card(item).querySelector('.card-sub'));
+  }
+}
+
 export async function render(el) {
   if (!state.catalog.hasKey && !isMock) {
     el.append(h('h1', { style: { marginBottom: 'var(--s-6)' } }, 'Discover'), h('div.empty', icon('compass'),
@@ -62,8 +80,10 @@ export async function render(el) {
       const items = res.results.map(r => ({ ...r, service: r.service || tag })).filter(i => isAllowed(i));
       status.replaceChildren();
       if (reset && !items.length) status.replaceChildren(h('div.empty', icon('filter'), h('h3', 'No matches'), h('p', 'Try fewer filters or include more services.'), h('div.btn-row', btn('Reset filters', { cls: 'accent', onClick: () => apply(defaultFilters(f.type)) }))));
-      const first = items.length ? card(items[0], { onSelect: open }) : null;
-      results.append(...(first ? [first] : []), ...items.slice(1).map(i => card(i, { onSelect: open })));
+      const cards = items.map(i => card(i, { onSelect: open }));
+      const first = cards[0] || null;
+      results.append(...cards);
+      labelSources(items, cards, f.services);
       footer.replaceChildren(page < totalPages ? btn('Load more', { onClick: () => { page++; load(false).then(() => first && first.focus()); } }) : '');
     } catch (e) {
       status.replaceChildren(h('div.empty', icon('info'), h('h3', 'Catalog unavailable'), h('p', String(e.message || e))));

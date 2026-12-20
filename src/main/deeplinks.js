@@ -51,8 +51,6 @@ const GENERIC = `(() => {
     const title = __TITLE__, year = __YEAR__, re = new RegExp(__HREF__, 'i');
     const input = document.querySelector('${SEARCH_INPUT}');
     const box = { input: Boolean(input), value: input ? input.value : '' };
-    const links = [...document.querySelectorAll('a[href]')].filter(a => re.test(a.href));
-    if (!links.length) return { ready: false, ...box };
     const head = l => String(l).split(/\\s*(?:,|\\(|\\||\\.\\s|\\s[-–—]\\s|\\n)\\s*/)[0];
     const labels = a => [a.getAttribute('aria-label'), a.getAttribute('title'), a.querySelector('img[alt]') && a.querySelector('img[alt]').alt,
       a.querySelector('[aria-label]') && a.querySelector('[aria-label]').getAttribute('aria-label'), a.innerText].filter(Boolean);
@@ -62,8 +60,20 @@ const GENERIC = `(() => {
       const text = ls.join(' ');
       return year && [year - 1, year, year + 1].some(y => text.includes(String(y))) ? 2 : 1;
     };
+    const links = [...document.querySelectorAll('a[href]')].filter(a => re.test(a.href));
     const best = links.map(a => ({ a, s: score(a) })).filter(x => x.s).sort((x, y) => y.s - x.s)[0];
-    return { ready: true, href: best ? best.a.href : null, first: links[0].href, ...box };
+    if (best) return { ready: true, href: best.a.href, first: links[0].href, ...box };
+    // Tiles that navigate by script rather than by link: a clickable element (or
+    // the clickable parent of an image) named after the title.
+    const CLICKABLE = 'a, button, [role=link], [role=button], [role=gridcell], [role=listitem], [tabindex]';
+    const tiles = new Set();
+    for (const el of document.querySelectorAll('[aria-label], [title], img[alt]')) {
+      const c = el.matches(CLICKABLE) ? el : el.closest(CLICKABLE);
+      if (c && !c.matches('input, textarea, [role=search], nav *, header *') && c.getBoundingClientRect().width > 40) tiles.add(c);
+    }
+    const tile = [...tiles].map(t => ({ t, s: score(t) })).filter(x => x.s).sort((x, y) => y.s - x.s)[0];
+    if (tile && __CLICK__) tile.t.click();
+    return { ready: links.length > 0 || Boolean(tile), href: null, clickable: Boolean(tile), first: links[0] ? links[0].href : null, ...box };
   })()`;
 
 // Opens the page's search (the nav's search link or button) when no search box is showing.
@@ -110,23 +120,39 @@ function inPage(serviceId, wc, item) {
   const cfg = IN_PAGE[serviceId];
   if (!cfg || !item || !item.title) return false;
   const title = String(item.title);
-  const code = (cfg.script || GENERIC)
+  const fill = click => (cfg.script || GENERIC)
     .replace('__TITLE__', JSON.stringify(title))
     .replace('__YEAR__', JSON.stringify(Number(item.year) || null))
-    .replace('__HREF__', JSON.stringify(cfg.href));
+    .replace('__HREF__', JSON.stringify(cfg.href))
+    .replace('__CLICK__', click ? 'true' : 'false');
+  const code = fill(false), clickCode = fill(true);
   const allowed = new RegExp(cfg.href, 'i');
   const started = Date.now();
   let typedAt = 0, searchOpenedAt = 0;
+  let seenAt = 0, seenPath = null; // when results first showed, and on which page
+  let clickSeen = 0, clicks = 0, clickedAt = 0;
+  const pathOf = u => { try { const x = new URL(u); return x.host + x.pathname; } catch { return u; } };
   const norm = s => String(s || '').trim().toLowerCase();
   const tick = async () => {
     if (wc.isDestroyed()) return;
     if (allowed.test(wc.getURL())) return; // already on a title's page
+    // Once results have shown, leaving that page means the user chose something else.
+    if (!cfg.type && seenPath && pathOf(wc.getURL()) !== seenPath) return;
     const res = await wc.executeJavaScript(code, true).catch(() => null);
     if (res && res.href && allowed.test(res.href)) {
       wc.loadURL(cfg.rewrite ? cfg.rewrite(res.href) : res.href);
       return;
     }
     const now = Date.now();
+    if (res && res.ready && !seenAt) { seenAt = now; seenPath = pathOf(wc.getURL()); }
+    // A matching tile without a link: click it once it has been there a moment.
+    if (res && res.clickable) {
+      if (!clickSeen) clickSeen = now;
+      else if (now - clickSeen > 1000 && clicks < 2 && now - clickedAt > 3000) {
+        clicks++; clickedAt = now;
+        await wc.executeJavaScript(clickCode, true).catch(() => null);
+      }
+    }
     if (cfg.type && res) {
       if (typedAt && cfg.firstResult && res.first && allowed.test(res.first) && now - typedAt > SETTLE_MS) { wc.loadURL(res.first); return; }
       if (res.input && norm(res.value) !== norm(title)) {
@@ -139,7 +165,9 @@ function inPage(serviceId, wc, item) {
         if (await wc.executeJavaScript(OPEN_SEARCH, true).catch(() => false)) searchOpenedAt = now;
       }
     }
-    const limit = cfg.type ? (typedAt ? typedAt + WAIT_MS : started + PROFILE_WAIT_MS) : started + WAIT_MS;
+    // Allow time for a sign-in code or "Who's watching?" first; then a short wait
+    // for the match once results are showing.
+    const limit = cfg.type ? (typedAt ? typedAt + WAIT_MS : started + PROFILE_WAIT_MS) : (seenAt ? seenAt + WAIT_MS : started + PROFILE_WAIT_MS);
     if (now < limit) setTimeout(tick, 600);
   };
   wc.once('did-finish-load', () => setTimeout(tick, 400));

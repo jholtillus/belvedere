@@ -351,3 +351,6 @@ app.whenReady().then(async () => {
 // (a global shortcut would steal Play/Pause from other apps such as Spotify).
 app.on('before-quit', () => { store.flush(); services.flushAll(); tunnel.stop(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); });
 app.on('window-all-closed', () => app.quit());
+// Stopping Belvedere from its console (Ctrl+C, or closing the PowerShell window
+// that ran npm start) quits normally, so logins are written to disk first.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig, () => app.quit());

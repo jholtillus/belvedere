@@ -210,7 +210,7 @@ async function signIn(id, parent, { skipRegionCheck = false } = {}) {
     win.on('close', note);
     win.on('closed', resolve);
   });
-  await sessionFor(id).cookies.flushStore().catch(() => {}); // keep the new login even if Belvedere is closed abruptly
+  await flush(id); // keep the new login even if Belvedere is closed abruptly
   const patch = { enabled: true };
   if (svc.signedInUrl && !svc.free) {
     const verdict = looksSignedIn(svc, lastUrl) || await checkSignedIn(svc).catch(() => null);
@@ -241,8 +241,9 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   const direct = !url && item ? await deeplinks.resolve(id, ses, { ...item, language: store.get('catalog').language }) : null;
   const target = url || direct || (title ? svc.search + encodeURIComponent(title) : svc.home);
   playback = openWindow(id, target, { fullscreen: true, parent });
+  const flusher = setInterval(() => flush(id), 60 * 1000); // services refresh their login while open
   if (!url && !direct && item) deeplinks.inPage(id, playback.webContents, item); // on from the search to the title's page
-  playback.on('closed', () => { playback = null; sessionFor(id).cookies.flushStore().catch(() => {}); if (parent && !parent.isDestroyed()) parent.focus(); });
+  playback.on('closed', () => { playback = null; clearInterval(flusher); flush(id); if (parent && !parent.isDestroyed()) parent.focus(); });
   return true;
 }
 
@@ -306,9 +307,19 @@ function registerPadBridge() {
   });
 }
 
-// Writes every service's cookies to disk (called on quit).
+// Writes a service's login to disk now: cookies, and the site storage Netflix and
+// others use to recognise this PC (without it they ask for a sign-in code again).
+// Chromium otherwise writes these lazily, so stopping Belvedere abruptly (closing
+// the PowerShell window, Ctrl+C, a crash) can lose them.
+function flush(id) {
+  const ses = sessionFor(id);
+  try { ses.flushStorageData(); } catch { /* older Electron */ }
+  return ses.cookies.flushStore().catch(() => {});
+}
+
+// Called on quit.
 function flushAll() {
-  return Promise.all([...prepared].map(id => sessionFor(id).cookies.flushStore().catch(() => {})));
+  return Promise.all([...prepared].map(flush));
 }
 
 module.exports = {

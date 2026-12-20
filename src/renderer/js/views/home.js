@@ -72,7 +72,7 @@ export async function render(el) {
       genreRows.push({ type: 'movie', genre: movies[i] }, { type: 'tv', genre: shows[i] });
     }
   }
-  const newFilters = { movie: filtersFor('movie', { yearFrom: year - 1 }), tv: filtersFor('tv', { yearFrom: year - 1 }) };
+  const newFilters = { movie: filtersFor('movie', { yearFrom: year - 1, sort: 'popularity.desc' }), tv: filtersFor('tv', { yearFrom: year - 1, sort: 'popularity.desc' }) };
 
   const [newMovies, newShows, genreItems, mine] = await Promise.all([
     canBrowse ? fetchRow(newFilters.movie) : [],

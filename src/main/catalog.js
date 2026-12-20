@@ -47,6 +47,21 @@ function normalize(r, type) {
   };
 }
 
+// Sort orders offered in Discover, as TMDB sort keys ("random" is ours).
+function sortFor(sort, type) {
+  const s = sort && sort !== 'random' ? sort : 'popularity.desc';
+  return type === 'tv' ? s.replace('primary_release_date', 'first_air_date').replace('revenue.desc', 'popularity.desc') : s;
+}
+
+// Repeatable shuffle (mulberry32), so the same seed gives the same order.
+function shuffle(list, seed) {
+  let a = seed >>> 0;
+  const rand = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+
 const MONETIZATION = { subscription: 'flatrate', free: 'free', ads: 'ads', rent: 'rent', buy: 'buy' };
 
 // filters: { type, services[], genres[], yearFrom, yearTo, minScore, maxRuntime, monetization[], sort, certificationLte, page }
@@ -57,7 +72,7 @@ async function discover(filters = {}) {
   const dateKey = type === 'movie' ? 'primary_release_date' : 'first_air_date';
   const params = {
     page: filters.page || 1,
-    sort_by: type === 'tv' ? ({ 'primary_release_date.desc': 'first_air_date.desc', 'revenue.desc': 'popularity.desc' }[filters.sort] || filters.sort || 'popularity.desc') : (filters.sort || 'popularity.desc'),
+    sort_by: sortFor(filters.sort, type),
     watch_region: region,
     with_watch_providers: providerIds.join('|'),
     with_watch_monetization_types: (filters.monetization || []).map(m => MONETIZATION[m]).filter(Boolean).join('|'),
@@ -65,7 +80,9 @@ async function discover(filters = {}) {
     [`${dateKey}.gte`]: filters.yearFrom ? `${filters.yearFrom}-01-01` : undefined,
     [`${dateKey}.lte`]: filters.yearTo ? `${filters.yearTo}-12-31` : undefined,
     'vote_average.gte': filters.minScore || undefined,
-    'vote_count.gte': filters.minScore || filters.sort === 'vote_average.desc' ? 100 : undefined,
+    // Rating sorts only count titles with enough votes to mean something; the
+    // other orders skip titles almost nobody has seen.
+    'vote_count.gte': filters.minScore || /^vote_average/.test(filters.sort || '') ? 100 : 20,
     'with_runtime.lte': filters.maxRuntime || undefined
   };
   if (filters.certificationLte) {
@@ -73,7 +90,24 @@ async function discover(filters = {}) {
     params.certification_country = 'US';
     params['certification.lte'] = filters.certificationLte;
   }
-  let data = await tmdb(`/discover/${type}`, params);
+  // Newest first: only what has already come out.
+  if (/release_date\.desc$/.test(filters.sort || '') && !filters.yearTo) params[`${dateKey}.lte`] = new Date().toISOString().slice(0, 10);
+  // Random: TMDB has no random order, so pages of the popularity order are
+  // visited in a shuffled sequence fixed by the seed (Load more never repeats
+  // a page), and each page is shuffled too.
+  const random = filters.sort === 'random';
+  const seed = Number(filters.seed) || 1;
+  let order = null;
+  if (random) {
+    const first = await tmdb(`/discover/${type}`, { ...params, page: 1 });
+    const pages = Math.max(1, Math.min(first.total_pages || 1, 500));
+    order = shuffle(Array.from({ length: pages }, (_, i) => i + 1), seed);
+  }
+  const fetchPage = async n => {
+    const d = await tmdb(`/discover/${type}`, { ...params, page: random ? order[n - 1] : n });
+    return random ? { ...d, page: n, total_pages: order.length, results: shuffle(d.results || [], seed * 31 + n) } : d;
+  };
+  let data = await fetchPage(params.page);
   let results = data.results.map(r => normalize(r, type));
   // TMDB's rating filter is dependable for movies only, so a TV cap is also
   // checked against each show's US rating. Unrated shows are left out. If a
@@ -81,7 +115,7 @@ async function discover(filters = {}) {
   if (type === 'tv' && filters.certificationLte) {
     results = await capTv(results, filters.certificationLte);
     for (let extra = 0; !results.length && extra < 2 && data.page < data.total_pages; extra++) {
-      data = await tmdb(`/discover/${type}`, { ...params, page: data.page + 1 });
+      data = await fetchPage(data.page + 1);
       results = await capTv(data.results.map(r => normalize(r, type)), filters.certificationLte);
     }
   }

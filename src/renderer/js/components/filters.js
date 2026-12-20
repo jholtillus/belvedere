@@ -14,7 +14,8 @@ const YEARS = Array.from({ length: Math.floor((THIS_YEAR - 1950) / 5) + 1 }, (_,
 export const PRICE = [['subscription', 'Subscription'], ['free', 'Free'], ['ads', 'Free with ads']];
 // Rentals and purchases cost extra, so they are off by default and kept behind their own menu.
 export const PAID = [['rent', 'Rent'], ['buy', 'Buy']];
-export const SORTS = [['popularity.desc', 'Popular'], ['vote_average.desc', 'Top rated'], ['primary_release_date.desc', 'Newest'], ['revenue.desc', 'Box office']];
+// Discover's sort orders. Random reshuffles each time it is chosen.
+export const SORTS = [['vote_average.desc', 'Highest rated'], ['vote_average.asc', 'Lowest rated'], ['primary_release_date.desc', 'Newest'], ['primary_release_date.asc', 'Oldest'], ['random', 'Random']];
 
 // Discover starts family-friendly: movies up to PG-13 and shows up to TV-14,
 // until "Any" is chosen under Age rating. A profile with a stricter limit keeps it.
@@ -27,7 +28,7 @@ export function familyCap(type) {
 }
 
 export function defaultFilters(type = 'movie') {
-  return { type, physical: true, services: [], monetization: [...INCLUDED], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: familyCap(type), sort: 'popularity.desc' };
+  return { type, physical: true, services: [], monetization: [...INCLUDED], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: familyCap(type), sort: 'vote_average.desc' };
 }
 
 export function activeCount(f) {

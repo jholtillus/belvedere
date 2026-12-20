@@ -169,7 +169,12 @@ export function createMock() {
         if (f.certificationLte) { const scale = f.type === 'tv' ? ['TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'] : ['G', 'PG', 'PG-13', 'R', 'NC-17']; r = r.filter(c => scale.indexOf(c.rating) <= scale.indexOf(f.certificationLte)); }
         if (f.yearFrom) r = r.filter(c => c.year >= f.yearFrom);
         if (f.yearTo) r = r.filter(c => c.year <= f.yearTo);
-        return wait({ page: 1, totalPages: 1, results: r });
+        // Sorted and paged (3 a page) like the real catalog, so mixing discs in can be seen.
+        const key = /vote_average/.test(f.sort || '') ? c => c.score : /release_date/.test(f.sort || '') ? c => c.year : null;
+        if (key) r = [...r].sort((a, b) => /\.asc$/.test(f.sort) ? key(a) - key(b) : key(b) - key(a));
+        if (f.sort === 'random') r = [...r].sort((a, b) => ((a.tmdbId * (f.seed % 97 + 3)) % 17) - ((b.tmdbId * (f.seed % 97 + 3)) % 17));
+        const per = 3, pages = Math.max(1, Math.ceil(r.length / per)), page = f.page || 1;
+        return wait({ page, totalPages: pages, results: r.slice((page - 1) * per, page * per) });
       },
       search: q => wait(catalog.filter(c => c.title.toLowerCase().includes(q.toLowerCase()))),
       details: (type, id) => { const c = catalog.find(x => x.tmdbId === Number(id)) || catalog[0]; const s = svc(c.service);

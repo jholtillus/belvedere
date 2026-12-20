@@ -12,7 +12,7 @@
     "dev": "electron . --dev",
     "preview": "node scripts/preview-server.js",
     "dist": "node scripts/fetch-wireproxy.js --required && electron-builder --win nsis",
-    "publish": "node scripts/fetch-wireproxy.js --required && electron-builder --win nsis --publish always",
+    "publish": "node scripts/fetch-wireproxy.js --required && electron-builder --win nsis --publish always && node scripts/publish-release.js",
     "postinstall": "node scripts/fetch-wireproxy.js",
     "sign:dev": "node scripts/sign-dev.js"
   },
@@ -61,7 +61,7 @@
         "provider": "github",
         "owner": "jholtillus",
         "repo": "belvedere",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ],
     "afterPack": "build/evs-sign.js",

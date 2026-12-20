@@ -22,16 +22,7 @@ export async function openService(id, opts = {}) {
   catch (e) {
     const code = String(e.code || '');
     if (code.startsWith('REGION_')) {
-      const svc = state.services.find(s => s.id === id);
-      const want = countryName(svc?.region || 'IT');
-      const at = code.split(':')[1];
-      const answer = await choose({
-        title: `${svc?.name || 'This service'} is set to open in ${want}`,
-        message: code === 'REGION_CHECK_FAILED'
-          ? 'Belvedere couldn’t confirm where the connection is. Check that Surfshark is connected, then try again.'
-          : `The connection is currently in ${countryName(at)}. Connect Surfshark to a server in ${want}, then choose Try again.`,
-        options: [{ label: 'Cancel', value: null }, { label: 'Open anyway', value: 'anyway' }, { label: 'Try again', value: 'retry', cls: 'accent' }]
-      });
+      const answer = await regionPrompt(id, code);
       if (answer === 'retry') return openService(id, opts);
       if (answer === 'anyway') return openService(id, { ...opts, skipRegionCheck: true });
       return false;
@@ -39,6 +30,31 @@ export async function openService(id, opts = {}) {
     toast(LAUNCH_ERRORS[code] || 'Could not open the service.', { error: true });
     return false;
   }
+}
+
+// Asks what to do when the connection is in the wrong country: for a service
+// marked for a region (Surfshark not there), or for one meant to open at home
+// while Surfshark is routing Belvedere abroad.
+async function regionPrompt(id, code) {
+  const svc = state.services.find(s => s.id === id);
+  const name = svc?.name || 'This service';
+  const at = code.split(':')[1];
+  const options = [{ label: 'Cancel', value: null }, { label: 'Open anyway', value: 'anyway' }, { label: 'Try again', value: 'retry', cls: 'accent' }];
+  if (code.startsWith('REGION_AWAY')) {
+    return choose({
+      title: `${name} would open from ${countryName(at)}`,
+      message: `Surfshark is routing Belvedere through ${countryName(at)}. ${name} treats that as a new device or a location outside your household and asks you to verify your sign-in. Disconnect Surfshark, then choose Try again.`,
+      options
+    });
+  }
+  const want = countryName(svc?.region || 'IT');
+  return choose({
+    title: `${name} is set to open in ${want}`,
+    message: code === 'REGION_CHECK_FAILED'
+      ? 'Belvedere couldn’t confirm where the connection is. Check that Surfshark is connected, then try again.'
+      : `The connection is currently in ${countryName(at)}. Connect Surfshark to a server in ${want}, then choose Try again.`,
+    options
+  });
 }
 
 // Opens the service's sign-in window and waits for it to close. Disney+, HBO Max,
@@ -50,7 +66,17 @@ const configureSignedIn = id => api.services.markSignedIn(id).catch(() => { toas
 
 export async function signInFlow(s, { optional = false } = {}) {
   toast(optional ? `Signing in to ${s.name} is optional. Close the window to return.` : `Sign in to ${s.name}, then close the window to return.`);
-  state.services = await api.services.signIn(s.id);
+  let opts = {};
+  for (;;) {
+    try { state.services = await api.services.signIn(s.id, opts); break; }
+    catch (e) {
+      const code = String(e.code || '');
+      if (!code.startsWith('REGION_')) { toast('Could not open the sign-in window.', { error: true }); return state.services; }
+      const answer = await regionPrompt(s.id, code);
+      if (answer === 'anyway') opts = { skipRegionCheck: true };
+      else if (answer !== 'retry') return state.services;
+    }
+  }
   const now = state.services.find(x => x.id === s.id);
   if (now && now.signedIn && !s.free) toast(`Signed in to ${s.name}.`);
   else if (now && !now.signedIn && now.detection === 'manual') {

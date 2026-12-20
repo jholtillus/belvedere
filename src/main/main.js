@@ -156,7 +156,7 @@ function registerIpc() {
   // Streaming services
   handle('services:list', () => services.list());
   handle('services:configure', (id, patch) => { requireAdmin(); return services.configure(id, patch); });
-  handle('services:signIn', id => services.signIn(id, win));
+  handle('services:signIn', (id, o) => services.signIn(id, win, { skipRegionCheck: Boolean(o && o.skipRegionCheck) }));
   handle('services:signOut', id => services.signOut(id));
   handle('services:markSignedIn', id => services.markSignedIn(id));
   handle('services:launch', (id, opts) => {
@@ -335,5 +335,5 @@ app.whenReady().then(async () => {
 
 // Media keys reach the focused window as ordinary key events, so no system-wide capture is needed
 // (a global shortcut would steal Play/Pause from other apps such as Spotify).
-app.on('before-quit', () => { store.flush(); tunnel.stop(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); });
+app.on('before-quit', () => { store.flush(); services.flushAll(); tunnel.stop(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); });
 app.on('window-all-closed', () => app.quit());

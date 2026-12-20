@@ -72,7 +72,7 @@ export function createMock() {
       signIn: id => { Object.assign(svc(id), { enabled: true }, svc(id).detection === 'manual' ? {} : { signedIn: true }); return wait(SERVICES, 400); },
       signOut: id => { svc(id).signedIn = false; return wait(SERVICES); },
       markSignedIn: id => { Object.assign(svc(id), { enabled: true, signedIn: true }); return wait(SERVICES); },
-      launch: (id, o = {}) => { console.info('[mock] launch', id); return svc(id).region && !o.skipRegionCheck ? fail('REGION_MISMATCH:US') : wait(true); },
+      launch: (id, o = {}) => { console.info('[mock] launch', id); if (o.skipRegionCheck) return wait(true); return svc(id).region ? fail('REGION_MISMATCH:US') : id === 'netflix' ? fail('REGION_AWAY:IT') : wait(true); },
       setAdReduction: (id, on) => { svc(id).adReduction = on; return wait(SERVICES); }
     },
     tunnel: {

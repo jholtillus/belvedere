@@ -65,8 +65,23 @@ async function prepare(id, { skipRegionCheck = false } = {}) {
     const here = await tunnel.where(ses).catch(() => null);
     if (!here || !here.country) throw new Error('REGION_CHECK_FAILED');
     if (here.country !== want) throw new Error(`REGION_MISMATCH:${here.country}`);
+  } else if (!want && !skipRegionCheck && awayCheckApplies(id)) {
+    // Surfshark routes all of Belvedere, so a service meant to open at home
+    // (Netflix, say) can find itself abroad. Services treat a sign-in from a
+    // VPN country as a new device or outside the household and ask to verify.
+    const here = await tunnel.where(ses, 4000).catch(() => null);
+    const home = store.get('catalog').region;
+    if (here && here.country && home && here.country !== home) throw new Error(`REGION_AWAY:${here.country}`);
   }
   return ses;
+}
+
+// Only when Surfshark is in use for some service (app mode with services
+// marked for a region) and the service has an account to protect.
+function awayCheckApplies(id) {
+  const t = store.get('tunnel') || {};
+  const svc = byId(id);
+  return Boolean(svc && !svc.free && (t.mode || 'app') === 'app' && (t.services || []).length);
 }
 
 async function detectSignedIn(service) {
@@ -167,9 +182,11 @@ function checkSignedIn(svc, { settleMs = 6000, capMs = 20000 } = {}) {
   });
 }
 
-async function signIn(id, parent) {
+async function signIn(id, parent, { skipRegionCheck = false } = {}) {
   const svc = byId(id);
-  await prepare(id, { skipRegionCheck: true });
+  // A service marked for a region signs in from anywhere; the others are
+  // checked for being abroad, since that is what triggers security checks.
+  await prepare(id, { skipRegionCheck: skipRegionCheck || Boolean(tunnel.expects(id)) });
   let lastUrl = '';
   await new Promise(resolve => {
     const win = openWindow(id, svc.login, { fullscreen: false, parent });
@@ -180,6 +197,7 @@ async function signIn(id, parent) {
     win.on('close', note);
     win.on('closed', resolve);
   });
+  await sessionFor(id).cookies.flushStore().catch(() => {}); // keep the new login even if Belvedere is closed abruptly
   const patch = { enabled: true };
   if (svc.signedInUrl && !svc.free) {
     const verdict = looksSignedIn(svc, lastUrl) || await checkSignedIn(svc).catch(() => null);
@@ -211,7 +229,7 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   const target = url || direct || (title ? svc.search + encodeURIComponent(title) : svc.home);
   playback = openWindow(id, target, { fullscreen: true, parent });
   if (!url && !direct && item) deeplinks.inPage(id, playback.webContents, item); // Prime Video: on to the title's page
-  playback.on('closed', () => { playback = null; if (parent && !parent.isDestroyed()) parent.focus(); });
+  playback.on('closed', () => { playback = null; sessionFor(id).cookies.flushStore().catch(() => {}); if (parent && !parent.isDestroyed()) parent.focus(); });
   return true;
 }
 
@@ -266,7 +284,13 @@ function registerPadBridge() {
   });
 }
 
+// Writes every service's cookies to disk (called on quit).
+function flushAll() {
+  return Promise.all([...prepared].map(id => sessionFor(id).cookies.flushStore().catch(() => {})));
+}
+
 module.exports = {
+  flushAll,
   SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, checkSignedIn, launch, registerPadBridge, addPadTarget,
   ALLOWED_PERMISSIONS, PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
 };

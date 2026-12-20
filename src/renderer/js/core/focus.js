@@ -82,8 +82,12 @@ export function move(dir) {
     const overlap = axis === 'x'
       ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
       : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+    // Left/right never jumps to a different row: at the end of a row it stays put.
+    if (axis === 'x' && overlap === 0 && Math.abs(bc.y - ac.y) > Math.max(a.height, b.height)) continue;
     const cross = overlap > 0 ? 0 : (axis === 'x' ? Math.abs(bc.y - ac.y) : Math.abs(bc.x - ac.x));
-    const score = primary + cross * 3;
+    // A candidate in a straight line always beats a diagonal one unless it is far away,
+    // so moving along a header never drops into the row below it.
+    const score = primary + (overlap > 0 ? 0 : 400 + cross * 3);
     if (score < bestScore) { bestScore = score; best = el; }
   }
   if (!best) return false;

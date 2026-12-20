@@ -42,6 +42,9 @@ function hideCursorIfIdle(now) {
 
 const pointerActive = now => now - pointer.shownAt < POINTER_IDLE_MS;
 
+// Animation frames stop while the window is covered (the black screen): poll on a timer then.
+const nextPoll = () => document.hidden ? setTimeout(poll, 16) : requestAnimationFrame(poll);
+
 function poll() {
   const now = performance.now();
   const pad = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(p => p && p.connected && p.mapping === 'standard');
@@ -77,7 +80,7 @@ function poll() {
       }
     });
   }
-  requestAnimationFrame(poll);
+  nextPoll();
 }
 
 ipcRenderer.invoke('pad:config').then(cfg => {

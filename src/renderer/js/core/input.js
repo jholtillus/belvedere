@@ -102,12 +102,15 @@ function padAction(i) {
   return null;
 }
 let polling = false;
+// Animation frames stop while the window is covered (the black screen), so poll
+// on a timer then: the controller must still be able to lift it.
+const nextPoll = () => document.hidden ? setTimeout(() => poll(performance.now()), 16) : requestAnimationFrame(poll);
 
 function poll(t) {
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   if (!pads.length) { polling = false; return; }
   // While a streaming window has focus, the controller belongs to that window.
-  if (!document.hasFocus()) { held.clear(); requestAnimationFrame(poll); return; }
+  if (!document.hasFocus()) { held.clear(); nextPoll(); return; }
   for (const pad of pads) {
     const active = new Set();
     let learned = false;
@@ -132,7 +135,7 @@ function poll(t) {
     }
     for (const key of [...held.keys()]) if (key.startsWith(String(pad.index)) && !active.has(key.slice(String(pad.index).length))) held.delete(key);
   }
-  requestAnimationFrame(poll);
+  nextPoll();
 }
 
 function fire(action) {

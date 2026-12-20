@@ -26,7 +26,7 @@ const SERVICES = [
   { id: 'appletv', name: 'Apple TV+', color: '#A2AAAD', home: 'https://tv.apple.com/', login: 'https://tv.apple.com/login', search: 'https://tv.apple.com/search?term=', domain: 'apple.com', authCookies: ['myacinfo'], tmdbProviderIds: [350] },
   { id: 'peacock', name: 'Peacock', color: '#F4C400', home: 'https://www.peacocktv.com/watch/home', login: 'https://www.peacocktv.com/signin', search: 'https://www.peacocktv.com/watch/search?q=', domain: 'peacocktv.com', authCookies: [], signedInUrl: /^https:\/\/www\.peacocktv\.com\/watch\//i, tmdbProviderIds: [386] },
   { id: 'paramount', name: 'Paramount+', color: '#0064FF', home: 'https://www.paramountplus.com/home/', login: 'https://www.paramountplus.com/account/signin/', search: 'https://www.paramountplus.com/search/?q=', domain: 'paramountplus.com', authCookies: [], signedInUrl: /^https:\/\/www\.paramountplus\.com\/(?:[a-z]{2}\/)?(?:home|browse|shows|movies|live-tv|search|account\/profiles)/i, tmdbProviderIds: [531] },
-  { id: 'tubi', name: 'Tubi', color: '#7B2FF7', free: true, home: 'https://tubitv.com/home', login: 'https://tubitv.com/login', search: 'https://tubitv.com/search/', domain: 'tubitv.com', authCookies: [], tmdbProviderIds: [73] },
+  { id: 'tubi', unmuteOnPlay: true, name: 'Tubi', color: '#7B2FF7', free: true, home: 'https://tubitv.com/home', login: 'https://tubitv.com/login', search: 'https://tubitv.com/search/', domain: 'tubitv.com', authCookies: [], tmdbProviderIds: [73] },
   { id: 'pluto', name: 'Pluto TV', color: '#0E9F8E', free: true, home: 'https://pluto.tv/live-tv', login: 'https://pluto.tv/', search: 'https://pluto.tv/search?query=', domain: 'pluto.tv', authCookies: [], tmdbProviderIds: [300] },
   { id: 'youtube', name: 'YouTube', color: '#FF0033', home: 'https://www.youtube.com/tv', login: 'https://accounts.google.com/ServiceLogin?service=youtube', search: 'https://www.youtube.com/results?search_query=', domain: 'youtube.com', authCookies: ['SAPISID', '__Secure-3PSID'], tmdbProviderIds: [192] }
 ];
@@ -126,7 +126,9 @@ function setAdReduction(id, on) {
 
 function openWindow(id, url, { fullscreen, parent }) {
   const partition = `persist:svc-${id}`;
-  const webPreferences = { partition, contextIsolation: true, sandbox: true, plugins: true, preload: PRELOAD };
+  // Videos may start with sound (Tubi otherwise starts muted), and keep running
+  // at full speed while the black screen covers them.
+  const webPreferences = { partition, contextIsolation: true, sandbox: true, plugins: true, preload: PRELOAD, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false };
   const win = new BrowserWindow({ parent, fullscreen, backgroundColor: '#0B0F15', autoHideMenuBar: true, show: false, webPreferences });
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !keyHandler) return;
@@ -145,6 +147,30 @@ function openWindow(id, url, { fullscreen, parent }) {
   win.once('ready-to-show', () => win.show());
   win.loadURL(url);
   return win;
+}
+
+// Some players (Tubi) start every video muted and wait for a click on their
+// sound button. Turn the sound on when a video starts, once per video, so a
+// later mute by the viewer is left alone.
+const UNMUTE = `(() => {
+  if (window.__belvedereUnmute) return;
+  window.__belvedereUnmute = true;
+  const done = new WeakMap();
+  document.addEventListener('playing', e => {
+    const v = e.target;
+    if (!(v instanceof HTMLVideoElement) || done.get(v) === v.currentSrc) return;
+    done.set(v, v.currentSrc);
+    if (v.muted || v.volume === 0) {
+      const btn = document.querySelector('[aria-label*="unmute" i], [data-test-id*="unmute" i], [class*="unmute" i]');
+      if (btn) btn.click();
+      setTimeout(() => { if (v.muted) v.muted = false; if (v.volume === 0) v.volume = 1; }, 300);
+    }
+  }, true);
+})()`;
+function unmuteOnPlay(wc) {
+  const run = () => { if (!wc.isDestroyed()) wc.executeJavaScript(UNMUTE).catch(() => {}); };
+  wc.on('dom-ready', run);
+  wc.on('did-navigate-in-page', run);
 }
 
 function goBack(win, closeNow) {
@@ -239,10 +265,12 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   const ses = await prepare(id, { skipRegionCheck });
   const title = (item && item.title) || query;
   const direct = !url && item ? await deeplinks.resolve(id, ses, { ...item, language: store.get('catalog').language }) : null;
-  const target = url || direct || (title ? svc.search + encodeURIComponent(title) : svc.home);
+  const viaHome = !url && !direct && item && deeplinks.typesSearch(id);
+  const target = url || direct || (title && !viaHome ? svc.search + encodeURIComponent(title) : svc.home);
   playback = openWindow(id, target, { fullscreen: true, parent });
   const flusher = setInterval(() => flush(id), 60 * 1000); // services refresh their login while open
   if (!url && !direct && item) deeplinks.inPage(id, playback.webContents, item); // on from the search to the title's page
+  if (svc.unmuteOnPlay) unmuteOnPlay(playback.webContents);
   // HBO Max sends a signed-out visitor from the app to its marketing site, which
   // refuses app addresses ("Access Denied"). Go to its sign-in page instead.
   if (svc.signedOutUrl) {

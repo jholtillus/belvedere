@@ -56,7 +56,7 @@ function topbar() {
     const top = { details: null, player: null }[route.name] === null ? null : route.name;
     for (const b of items) b.classList.toggle('is-active', b.dataset.route === top);
   });
-  return h('header.topbar', { 'data-nav-group': '' },
+  return h('header.topbar',
     h('div.brand', brandMark(), 'Belvedere'),
     h('nav.nav', items),
     h('div.topbar-end', offline, clock,

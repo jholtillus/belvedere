@@ -208,4 +208,8 @@ async function resolve(serviceId, ses, item) {
   finally { clearTimeout(timer); }
 }
 
-module.exports = { resolve, inPage, norm, sameTitle };
+// Services whose search page has no address of its own (Disney+ shows "page not
+// found" for /search?q=): open their home page and type the title instead.
+const typesSearch = id => Boolean(IN_PAGE[id] && IN_PAGE[id].type);
+
+module.exports = { resolve, inPage, typesSearch, norm, sameTitle };

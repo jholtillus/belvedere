@@ -20,6 +20,15 @@ let win = null;
 let awakeId = null;
 let widevine = 'unknown'; // ready | unavailable | missing (not the castlabs build)
 
+// Windows reports a window covered by another (the black screen) as hidden, and
+// Chromium then stops drawing it and pauses its controller polling, so the
+// controller could not lift the black screen. Keep covered windows running.
+{
+  const off = app.commandLine.getSwitchValue('disable-features');
+  app.commandLine.appendSwitch('disable-features', [off, 'CalculateNativeWinOcclusion'].filter(Boolean).join(','));
+  app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+}
+
 // One Belvedere at a time: a second launch (e.g. a desktop shortcut pressed twice) focuses the first.
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
@@ -72,7 +81,7 @@ function createWindow() {
     fullscreen: startFullscreen && !isDev,
     backgroundColor: '#0B0F15', autoHideMenuBar: true, show: false,
     title: 'Belvedere',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false }
   });
   win.once('ready-to-show', () => win.show());
   // The interface never navigates away or opens windows itself; links go to the default browser.

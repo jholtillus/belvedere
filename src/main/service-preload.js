@@ -4,7 +4,29 @@
 // the Gamepad API and asks the main process to send real (trusted) keyboard and
 // mouse input to the page, so the service's own web player can be driven from
 // the sofa. The left stick moves an on-screen pointer; A clicks where it points.
-const { ipcRenderer } = require('electron');
+const { ipcRenderer, contextBridge } = require('electron');
+
+// Google's sign-in pages: show the page the same Firefox identity that the
+// main process sends in the request headers (see services.js), so Google
+// accepts the sign-in. Applies to no other site.
+if (/^accounts\.(google|youtube)\.com$/.test(location.hostname)) {
+  try {
+    contextBridge.executeInMainWorld({
+      func: ua => {
+        const nav = Navigator.prototype;
+        const def = (k, v) => Object.defineProperty(nav, k, { get: () => v, configurable: true });
+        def('userAgent', ua);
+        def('appVersion', '5.0 (Windows)');
+        def('vendor', '');
+        def('platform', 'Win32');
+        def('oscpu', 'Windows NT 10.0; Win64; x64');
+        def('webdriver', false);
+        delete nav.userAgentData; // Firefox has no client hints
+      },
+      args: ['Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0']
+    });
+  } catch { /* older Electron: the headers alone still apply */ }
+}
 
 // Standard mapping (Xbox layout).
 const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };

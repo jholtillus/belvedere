@@ -38,6 +38,19 @@ let playback = null;     // the one open service window
 const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'mediaKeySystem', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock']);
 const PRELOAD = path.join(__dirname, 'service-preload.js');
 const prepared = new Set();
+
+// Google refuses to sign in from browsers built into apps ("This browser or app
+// may not be secure"), and recognises them by Chrome's client-hint headers. Its
+// sign-in pages are given a Firefox identity instead: these headers here, and
+// the matching values the page itself reads, in service-preload.js.
+const GOOGLE_SIGN_IN = ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'];
+const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0';
+function googleSignInHeaders(details, cb) {
+  const headers = {};
+  for (const [k, v] of Object.entries(details.requestHeaders)) if (!/^sec-ch-ua/i.test(k)) headers[k] = v;
+  headers['User-Agent'] = FIREFOX_UA;
+  cb({ requestHeaders: headers });
+}
 const byId = id => SERVICES.find(s => s.id === id);
 
 function sessionFor(id) {
@@ -48,6 +61,7 @@ function sessionFor(id) {
     ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
     // Many services reject the Electron user agent; present as desktop Chrome.
     ses.setUserAgent(ses.getUserAgent().replace(/\s?Electron\/\S+/, '').replace(/\s?belvedere\/\S+/i, ''));
+    ses.webRequest.onBeforeSendHeaders({ urls: GOOGLE_SIGN_IN }, googleSignInHeaders);
   }
   return ses;
 }
@@ -362,6 +376,7 @@ function flushAll() {
 }
 
 module.exports = {
+  FIREFOX_UA, googleSignInHeaders,
   flushAll,
   SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, checkSignedIn, launch, registerPadBridge, addPadTarget,
   ALLOWED_PERMISSIONS, PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)

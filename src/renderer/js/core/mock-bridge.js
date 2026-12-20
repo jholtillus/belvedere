@@ -2,8 +2,10 @@
 const SERVICES = [
   ['netflix', 'Netflix', '#E50914'], ['disney', 'Disney+', '#113CCF'], ['max', 'Max', '#002BE7'],
   ['prime', 'Prime Video', '#00A8E1'], ['hulu', 'Hulu', '#1CE783'], ['appletv', 'Apple TV+', '#6E7378'],
-  ['peacock', 'Peacock', '#C9A100'], ['paramount', 'Paramount+', '#0064FF'], ['youtube', 'YouTube', '#FF0033']
-].map(([id, name, color], i) => ({ id, name, color, enabled: i < 4, signedIn: i < 3, detection: i % 2 ? 'manual' : 'automatic' }));
+  ['peacock', 'Peacock', '#C9A100'], ['paramount', 'Paramount+', '#0064FF'], ['tubi', 'Tubi', '#7B2FF7', true],
+  ['pluto', 'Pluto TV', '#0E9F8E', true], ['youtube', 'YouTube', '#FF0033']
+].map(([id, name, color, free], i) => free ? { id, name, color, free, enabled: true, signedIn: true, detection: 'free' }
+  : { id, name, color, enabled: i < 4, signedIn: i < 3, detection: i % 2 ? 'manual' : 'automatic' });
 
 const TITLES = [
   ['The Long Meridian', 'movie', 2024, 'PG-13', 8.1, 'netflix'], ['Harbor Lights', 'tv', 2023, 'TV-14', 7.8, 'max'],
@@ -51,7 +53,7 @@ export function createMock() {
   return {
     profiles: {
       list: () => wait(profiles), active: () => wait(active),
-      select: (id, pin) => { const p = profiles.find(x => x.id === id); if (p.hasPin && pin !== '1234') return fail('BAD_PIN'); active = p; return wait(p); },
+      select: (id, pin) => { const p = profiles.find(x => x.id === id); if (p.hasPin && pin !== '123456') return fail('BAD_PIN'); active = p; return wait(p); },
       save: p => { const i = profiles.findIndex(x => x.id === p.id); const next = { ...profiles[i], ...p, hasPin: p.pin ? true : p.pin === '' ? false : (profiles[i]?.hasPin || false) }; delete next.pin; if (i >= 0) profiles[i] = next; else profiles.push({ ...next, id: 'p-' + Date.now() }); return wait(profiles); },
       remove: id => { profiles = profiles.filter(p => p.id !== id); return wait(profiles); }
     },

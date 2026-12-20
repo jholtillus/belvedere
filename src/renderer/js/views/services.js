@@ -12,10 +12,17 @@ export async function render(el) {
     grid.replaceChildren(...state.services.map(s => {
       const isBlocked = blocked.includes(s.id);
       const statusEl = isBlocked ? h('span.status.warn', 'Turned off for this profile')
+        : s.free ? h('span.status.ok', 'Free · no account needed')
         : s.signedIn ? h('span.status.ok', 'Signed in')
         : h('span.status', 'Not signed in');
       let actions;
       if (isBlocked) actions = [btn('Open', { cls: 'accent', icon: icon('play'), attrs: { disabled: true } })];
+      else if (s.free) actions = [
+        btn('Open', { cls: 'accent', icon: icon('play'), onClick: () => api.services.launch(s.id).catch(() => toast('Could not open the service.', { error: true })) }),
+        btn('Sign in', { cls: 'ghost', icon: icon('users'), onClick: async () => {
+          toast(`Signing in to ${s.name} is optional. Close the window to return.`);
+          state.services = await api.services.signIn(s.id); paint();
+        } })];
       else if (s.signedIn) actions = [
         btn('Open', { cls: 'accent', icon: icon('play'), onClick: () => api.services.launch(s.id).catch(() => toast('Could not open the service.', { error: true })) }),
         btn('Sign out', { cls: 'ghost', icon: icon('logout'), onClick: async () => {

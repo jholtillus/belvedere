@@ -17,7 +17,7 @@ export async function render(el) {
   const choose = async p => {
     let pin;
     if (p.hasPin) {
-      pin = await pinPrompt({ title: p.name, message: 'Enter the PIN for this profile.', verify: async v => { try { await api.profiles.select(p.id, v); return true; } catch { return false; } } });
+      pin = await pinPrompt({ title: p.name, length: 6, message: 'Enter the PIN for this profile.', verify: async v => { try { await api.profiles.select(p.id, v); return true; } catch { return false; } } });
       if (!pin) return;
     }
     try {

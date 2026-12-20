@@ -20,10 +20,13 @@ const panel = (title, desc, ...body) => h('section.panel', h('div.panel-head', h
 const listRow = (label, sub, ...controls) => h('div.list-row', { 'data-nav-group': '' }, h('div.label', h('strong', label), sub ? h('span', sub) : null), ...controls);
 const errMsg = e => e.code === 'ADMIN_LOCKED' ? 'Parental controls are locked. Unlock to make changes.' : (e.message || 'Something went wrong.');
 
-export async function askNewPin(title) {
-  const first = await pinPrompt({ title, message: 'Choose a 4-digit PIN.' });
+export const PROFILE_PIN_LENGTH = 6;
+export const ADMIN_PIN_LENGTH = 4;
+
+export async function askNewPin(title, length = ADMIN_PIN_LENGTH) {
+  const first = await pinPrompt({ title, length, message: `Choose a ${length}-digit PIN.` });
   if (!first) return null;
-  const second = await pinPrompt({ title, message: 'Enter the same PIN again.', verify: async p => p === first });
+  const second = await pinPrompt({ title, length, message: 'Enter the same PIN again.', verify: async p => p === first });
   return second;
 }
 
@@ -51,7 +54,7 @@ export function editProfile(profile, onSaved) {
       }, { color: s.color })))),
       listRow('Allow unrated local files', 'Home videos and files without a rating.', toggle(p.allowLocalUnrated, v => { p.allowLocalUnrated = v; }, 'Allow unrated')),
       listRow('Profile PIN', null, pinLabel,
-        btn(p.hasPin ? 'Change' : 'Set PIN', { cls: 'sm', onClick: async () => { const pin = await askNewPin('Profile PIN'); if (pin) { pinChange = pin; pinLabel.textContent = 'New PIN ready'; } } }),
+        btn(p.hasPin ? 'Change' : 'Set PIN', { cls: 'sm', onClick: async () => { const pin = await askNewPin('Profile PIN', PROFILE_PIN_LENGTH); if (pin) { pinChange = pin; pinLabel.textContent = 'New PIN ready'; } } }),
         p.hasPin ? btn('Remove', { cls: 'sm ghost danger', onClick: () => { pinChange = ''; pinLabel.textContent = 'PIN will be removed'; } }) : null)),
     h('div.btn-row',
       btn('Cancel', { cls: 'ghost', onClick: () => ov.close() }),

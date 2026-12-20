@@ -5,17 +5,20 @@ import { openOverlay } from '../core/ui.js';
 import { chip, choice, stepper } from './controls.js';
 import { state, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
 
+// Default price types: what a signed-in or free service includes at no extra cost.
+const INCLUDED = ['subscription', 'free', 'ads'];
+
 const THIS_YEAR = new Date().getFullYear();
 const YEARS = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2015, 2020, ...Array.from({ length: Math.max(0, THIS_YEAR - 2020) }, (_, i) => 2021 + i)];
 export const PRICE = [['subscription', 'Subscription'], ['free', 'Free'], ['ads', 'With ads'], ['rent', 'Rent'], ['buy', 'Buy']];
 export const SORTS = [['popularity.desc', 'Popular'], ['vote_average.desc', 'Top rated'], ['primary_release_date.desc', 'Newest'], ['revenue.desc', 'Box office']];
 
 export function defaultFilters(type = 'movie') {
-  return { type, services: [], monetization: ['subscription'], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: null, sort: 'popularity.desc' };
+  return { type, services: [], monetization: [...INCLUDED], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: null, sort: 'popularity.desc' };
 }
 
 export function activeCount(f) {
-  return (f.genres.length ? 1 : 0) + (f.yearFrom || f.yearTo ? 1 : 0) + (f.minScore ? 1 : 0) + (f.maxRuntime ? 1 : 0) + (f.certificationLte ? 1 : 0) + (f.monetization.join() !== 'subscription' ? 1 : 0);
+  return (f.genres.length ? 1 : 0) + (f.yearFrom || f.yearTo ? 1 : 0) + (f.minScore ? 1 : 0) + (f.maxRuntime ? 1 : 0) + (f.certificationLte ? 1 : 0) + (f.monetization.slice().sort().join() !== INCLUDED.slice().sort().join() ? 1 : 0);
 }
 
 export function openFilters(current, genres, onApply) {

@@ -53,7 +53,7 @@ async function streamDetails(el, item) {
   catch { d = { ...item, offers: [], genres: [] }; }
   el.replaceChildren();
   let allowed = isAllowed({ ...d, source: d.rating ? 'catalog' : 'stream' });
-  const primary = d.offers.find(o => o.kind === 'flatrate' && activeServices().some(s => s.id === o.serviceId)) ||
+  const primary = d.offers.find(o => ['flatrate', 'free', 'ads'].includes(o.kind) && activeServices().some(s => s.id === o.serviceId)) ||
                   d.offers.find(o => activeServices().some(s => s.id === o.serviceId));
   const paint = () => {
     const actions = allowed

@@ -16,6 +16,8 @@ const SERVICES = [
   { id: 'appletv', name: 'Apple TV+', color: '#A2AAAD', home: 'https://tv.apple.com/', login: 'https://tv.apple.com/login', search: 'https://tv.apple.com/search?term=', domain: 'apple.com', authCookies: ['myacinfo'], tmdbProviderIds: [350] },
   { id: 'peacock', name: 'Peacock', color: '#F4C400', home: 'https://www.peacocktv.com/watch/home', login: 'https://www.peacocktv.com/signin', search: 'https://www.peacocktv.com/watch/search?q=', domain: 'peacocktv.com', authCookies: [], tmdbProviderIds: [386] },
   { id: 'paramount', name: 'Paramount+', color: '#0064FF', home: 'https://www.paramountplus.com/home/', login: 'https://www.paramountplus.com/account/signin/', search: 'https://www.paramountplus.com/search/?q=', domain: 'paramountplus.com', authCookies: [], tmdbProviderIds: [531] },
+  { id: 'tubi', name: 'Tubi', color: '#7B2FF7', free: true, home: 'https://tubitv.com/home', login: 'https://tubitv.com/login', search: 'https://tubitv.com/search/', domain: 'tubitv.com', authCookies: [], tmdbProviderIds: [73] },
+  { id: 'pluto', name: 'Pluto TV', color: '#0E9F8E', free: true, home: 'https://pluto.tv/live-tv', login: 'https://pluto.tv/', search: 'https://pluto.tv/search/details?query=', domain: 'pluto.tv', authCookies: [], tmdbProviderIds: [300] },
   { id: 'youtube', name: 'YouTube', color: '#FF0033', home: 'https://www.youtube.com/tv', login: 'https://accounts.google.com/ServiceLogin?service=youtube', search: 'https://www.youtube.com/results?search_query=', domain: 'youtube.com', authCookies: ['SAPISID', '__Secure-3PSID'], tmdbProviderIds: [192] }
 ];
 
@@ -49,6 +51,8 @@ async function list() {
   return Promise.all(SERVICES.map(async svc => {
     const cfg = saved[svc.id] || {};
     const detected = await detectSignedIn(svc).catch(() => null);
+    // Free services (Tubi, Pluto TV) play without an account, so they count as ready.
+    if (svc.free) return { ...svc, enabled: true, signedIn: true, detection: 'free' };
     const signedIn = detected === null ? Boolean(cfg.signedInOverride) : detected;
     return { ...svc, enabled: Boolean(cfg.enabled), signedIn, detection: detected === null ? 'manual' : 'automatic' };
   }));

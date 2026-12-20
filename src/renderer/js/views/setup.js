@@ -86,7 +86,7 @@ const STEPS = [
         await refreshServices();
         list.replaceChildren(...state.services.map(s => h('div.setup-service',
           h('span.service-mark', { style: { background: s.color } }, s.name.slice(0, 1)),
-          h('div.label', h('strong', s.name), h('span', { class: s.signedIn ? 'status ok' : 'status' }, s.signedIn ? 'Signed in' : 'Not signed in')),
+          h('div.label', h('strong', s.name), h('span', { class: s.signedIn ? 'status ok' : 'status' }, s.free ? 'Free · no account needed' : s.signedIn ? 'Signed in' : 'Not signed in')),
           s.signedIn ? null : btn('Sign in', { cls: 'sm', onClick: async () => { toast(`Close the ${s.name} window when you’ve signed in.`); state.services = await api.services.signIn(s.id); paint(); } }))));
       };
       await paint();

@@ -98,6 +98,7 @@ function registerIpc() {
       const existing = list.find(p => p.id === profile.id);
       const { pin, hasPin, ...data } = profile;
       const next = { ...(existing || { id: `p-${Date.now().toString(36)}`, pinHash: null, blockedServices: [] }), ...data };
+      if (pin && !/^\d{6}$/.test(pin)) throw new Error('Profile PINs must be 6 digits.');
       if (pin === '') next.pinHash = null; else if (pin) next.pinHash = parental.hashPin(pin);
       return existing ? list.map(p => p.id === next.id ? next : p) : [...list, next];
     });

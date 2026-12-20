@@ -20,11 +20,11 @@ npm run dist       # build the Windows installer into dist/
 
 | Area | How it works |
 | --- | --- |
-| **Streaming services** | Netflix, Disney+, Max, Prime Video, Hulu, Apple TV+, Peacock, Paramount+ and YouTube. Sign in once from **Services**; logins are kept in a persistent, sandboxed browser partition. Signed-in services feed Home ("Popular on …") and Discover. Titles open on the service full screen; the remote's Back button closes them. |
+| **Streaming services** | Netflix, Disney+, Max, Prime Video, Hulu, Apple TV+, Peacock, Paramount+ and YouTube, plus the free services Tubi and Pluto TV, which need no account. Sign in once from **Services**; logins are kept in a persistent, sandboxed browser partition. Signed-in services feed Home ("Popular on …") and Discover. Titles open on the service full screen; the remote's Back button closes them. |
 | **Catalog and filters** | Titles, artwork and "where to watch" come from TMDB, whose availability data is supplied by JustWatch. Filters: services, price type (subscription, free, ads, rent, buy), genres, release years, minimum score, runtime, age rating and sort. Add a free TMDB key under **Settings → Catalog**. |
 | **Local files** | Add folders under **Settings → Library**. `Title (2016).mp4` is read as a movie, `Show S01E02.mkv` as an episode. Sidecar `.vtt`/`.srt` subtitles and `.jpg` posters are picked up. Playback resumes where you stopped. |
 | **Remote control** | Bluetooth remotes pair with Windows as a keyboard or gamepad. Arrow keys, Enter, Back/Escape and media keys work out of the box; **Settings → Remote** has a live input test and lets you add any extra button. Xbox-style controllers work automatically. |
-| **Parental controls** | Profiles with movie and TV rating limits, per-profile service access, an optional profile PIN, and an admin PIN that locks settings and can unlock a single title. |
+| **Parental controls** | Profiles with movie and TV rating limits, per-profile service access, an optional 6-digit profile PIN, and a 4-digit admin PIN that locks settings and can unlock a single title. |
 | **Updates** | **Settings → Updates**: check, download and install happen only when you press the button. An installer `.exe` can also be installed from a file for offline machines. |
 | **First-run guide** | An eight-step setup guide (profiles, admin PIN, TMDB key, services, folders, remote test) opens on first launch. Every step can be skipped; rerun it from **Settings → About**. |
 | **My List and Up next** | Add any title to a per-profile My List. Episodes roll into the next one with a 10-second countdown; titles past 95% are marked watched. |

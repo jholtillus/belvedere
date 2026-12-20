@@ -24,7 +24,7 @@ export function deviceChoice(value, onPick) {
 export const PAIR_REMOTE = 'Put the remote in pairing mode, then in Windows open Settings → Bluetooth & devices → Add device → Bluetooth and select it. Most remotes work as a keyboard with no drivers.';
 export const PAIR_XBOX = 'With the Xbox Wireless Adapter, press the adapter’s pair button, then hold the pair button on top of the controller until the Xbox button flashes quickly; it turns solid when connected. A USB cable also works.';
 
-const XBOX_APP = [['D-pad or left stick', 'Move'], ['A', 'Select'], ['B', 'Back'], ['X', 'Play / pause'], ['Menu', 'Filters'], ['View', 'Home']];
+const XBOX_APP = [['D-pad or left stick', 'Move'], ['A', 'Select'], ['B', 'Back'], ['X', 'Play / pause'], ['Y', 'Hide title'], ['Menu', 'Filters'], ['View', 'Home']];
 const XBOX_SERVICE = [['Left stick', 'Move the pointer'], ['A', 'Click (OK when the pointer is hidden)'], ['Right stick', 'Scroll'], ['D-pad', 'Arrow keys'],
   ['LB / RB', 'Previous / next control'], ['X', 'Play / pause'], ['Y', 'Full screen'], ['B', 'Back; closes the service at its first page'], ['View or Menu', 'Close the service']];
 

@@ -1,6 +1,7 @@
 import { h, btn, fmtTime, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
+import { hiddenMessage } from '../core/hide.js';
 import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATINGS, refreshLibrary, refreshProgress, inWatchlist, toggleWatchlist, isHidden, hideFromFeed, onShelf, refreshPhysical } from '../core/state.js';
 import { openDiscEditor, openDiscList } from '../components/disc-editor.js';
 import { artwork } from '../components/card.js';
@@ -24,13 +25,13 @@ function listButton(item) {
   return b;
 }
 
-// Takes a title off the home page for this profile; Settings → Hidden titles brings it back.
+// Takes a title off Home, Discover and Search for this profile; Settings → Hidden titles brings it back.
 function hideButton(item) {
   if (isHidden(item)) return null;
   return btn('Hide from feed', { cls: 'ghost lg', icon: icon('eyeOff'), onClick: async () => {
     try { await hideFromFeed(item); }
     catch { return toast('Could not hide this title.', { error: true }); }
-    toast(`${item.title} is hidden from Home. Restore it in Settings → Hidden titles.`);
+    toast(hiddenMessage(item));
     if (!router.back()) router.go('home', {}, { root: true });
   } });
 }

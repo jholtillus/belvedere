@@ -8,7 +8,8 @@ const DEFAULT_KEYMAP = {
   up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
   select: ['Enter', 'NumpadEnter', ' '], back: ['Escape', 'Backspace', 'BrowserBack', 'GoBack'],
   home: ['BrowserHome', 'Home'], playPause: ['MediaPlayPause', 'k'], menu: ['ContextMenu', 'm'],
-  blackout: ['F7', 'Pad6'], mute: ['F8', 'Pad7'] // quick buttons; "PadN" is controller button N
+  blackout: ['F7', 'Pad6'], mute: ['F8', 'Pad7'], // quick buttons; "PadN" is controller button N
+  hide: ['F9', 'Pad3']                             // Hide title (Y)
 };
 
 // Quick buttons are carried out by the main process so they cover streaming

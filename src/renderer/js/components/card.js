@@ -33,6 +33,10 @@ export function sourceLabel(item) {
   return s ? { name: s.name, color: s.color } : { name: item.type === 'tv' ? 'Series' : 'Movie', color: 'var(--text-3)' };
 }
 
+// The title behind each card, for the Hide title button.
+const items = new WeakMap();
+export function cardItem(el) { const c = el && el.closest && el.closest('.card'); return c ? items.get(c) || null : null; }
+
 export function card(item, { onSelect, sub } = {}) {
   const allowed = isAllowed(item);
   const art = artwork(item);
@@ -42,12 +46,14 @@ export function card(item, { onSelect, sub } = {}) {
   if (!allowed) art.append(h('div.card-lock', icon('lock')));
   const src = sourceLabel(item);
   const subline = sub || item.sub || [item.year || item.meta?.year, item.type === 'tv' && item.season ? `S${item.season} · E${item.episode}` : null].filter(Boolean).join(' · ');
-  return h('button.card', { 'data-nav': '', type: 'button', 'aria-label': item.title, on: { click: () => onSelect && onSelect(item) } },
+  const el = h('button.card', { 'data-nav': '', type: 'button', 'aria-label': item.title, on: { click: () => onSelect && onSelect(item) } },
     art,
     h('div.card-meta',
       h('div.card-title', item.title),
       h('div.card-sub', h('span.dot', { style: { background: src.color } }), h('span', [src.name, subline].filter(Boolean).join(' · ')))
     ));
+  items.set(el, item);
+  return el;
 }
 
 // more: optional action for a "See more" tile at the end of the row.

@@ -278,7 +278,8 @@ const ACTIONS = [['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Ri
 // Quick buttons for ads that get through; they work over streaming services too.
 const QUICK_ACTIONS = [
   ['blackout', 'Black screen', 'Press again, or any other button, to bring the picture back.'],
-  ['mute', 'Mute', 'Silences every service at once. Press again for sound.']
+  ['mute', 'Mute', 'Silences every service at once. Press again for sound.'],
+  ['hide', 'Hide title', 'Takes the selected title off Home, Discover and Search at once. Restore it under Hidden titles.']
 ];
 const actionLabel = id => (ACTIONS.find(a => a[0] === id) || QUICK_ACTIONS.find(a => a[0] === id) || [id, id])[1];
 
@@ -297,7 +298,7 @@ function quickPanel(map, saveMap, device) {
     await saveMap(next);
     toast(`${input.keyLabel(key)} now does ${label}.`);
   };
-  return panel('Quick buttons', 'For ads that get through. These work everywhere, streaming services included.',
+  return panel('Quick buttons', 'Black screen and mute are for ads that get through, and work everywhere, streaming services included. Hide title works on Belvedere’s own screens.',
     h('div.list', QUICK_ACTIONS.map(([action, label, hint]) => listRow(label, hint,
       h('div.key-list', (map[action] || []).length ? map[action].map(k => h('kbd', input.keyLabel(k))) : h('span.muted', 'Not set')),
       btn('Assign button', { cls: 'sm', onClick: () => assign(action, label) }),
@@ -456,7 +457,7 @@ async function hiddenSection(body, repaint) {
     catch (err) { toast(errMsg(err), { error: true }); }
   };
   const kind = i => i.source === 'local' ? 'Library' : (serviceById(i.service)?.name || (i.type === 'tv' ? 'Series' : 'Movie'));
-  body.append(panel('Hidden titles', `Titles ${state.profile ? `${state.profile.name} has` : 'this profile has'} hidden from the home page with “Hide from feed”. Restore one to show it again.`,
+  body.append(panel('Hidden titles', `Titles ${state.profile ? `${state.profile.name} has` : 'this profile has'} hidden with “Hide from feed” or the Hide title button. They don’t appear on Home, in Discover or in Search. Restore one to show it again.`,
     list.length
       ? h('div.list', list.map(i => listRow(i.title, [kind(i), i.year].filter(Boolean).join(' · '),
           btn('Restore', { cls: 'sm ghost', icon: icon('refresh'), onClick: () => restore([i.id], `${i.title} is back on Home`) }))))

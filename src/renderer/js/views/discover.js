@@ -1,7 +1,7 @@
 import { h, btn } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api, isMock } from '../core/bridge.js';
-import { state, activeServices, isAllowed, physicalTitles, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
+import { state, activeServices, isAllowed, isHidden, physicalTitles, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
 import { card } from '../components/card.js';
 import { segmented, chip, choice } from '../components/controls.js';
 import { openFilters, defaultFilters, familyCap, activeCount, SORTS } from '../components/filters.js';
@@ -162,7 +162,7 @@ export async function render(el, params = {}) {
       const tag = f.services.length === 1 ? f.services[0] : null;
       const streamed = (res ? res.results : []).filter(r => !onShelfIds.has(r.id)).map(r => ({ ...r, service: r.service || tag }));
       const items = mergePage(streamed, shelfQueue, { ...f, pagesLeft: totalPages - page + 1 }, { lastPage: !shelfOnly && page >= totalPages, pageNo: page })
-        .filter(i => isAllowed(i));
+        .filter(i => isAllowed(i) && !isHidden(i));
       if (shelfOnly) totalPages = page + (shelfQueue.length ? 1 : 0); // discs only: 40 a page
       status.replaceChildren();
       if (reset && !items.length) status.replaceChildren(h('div.empty', icon('filter'), h('h3', 'No matches'), h('p', 'Try fewer filters, or include more services or your physical media.'), h('div.btn-row', btn('Reset filters', { cls: 'accent', onClick: () => apply(defaultFilters(f.type)) }))));

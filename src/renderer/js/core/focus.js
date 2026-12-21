@@ -81,11 +81,15 @@ export function move(dir) {
 
   // Moving up or down inside the page stays in the page until its first (or last)
   // control: the page scrolls back to its header before focus leaves for the top bar.
+  // Left and right stay in the page too, rather than jumping up to the top bar.
   let pool = focusables();
-  const page = axis === 'y' && from.closest('.view');
+  const page = from.closest('.view');
   if (page) {
     const inPage = pool.filter(el => page.contains(el) && el !== from);
-    const ahead = inPage.filter(el => { const b = el.getBoundingClientRect(); return sign > 0 ? b.top >= a.bottom - 4 : b.bottom <= a.top + 4; });
+    const ahead = inPage.filter(el => {
+      const b = el.getBoundingClientRect();
+      return axis === 'y' ? (sign > 0 ? b.top >= a.bottom - 4 : b.bottom <= a.top + 4) : (sign > 0 ? b.left >= a.right - 4 : b.right <= a.left + 4);
+    });
     if (ahead.length) pool = inPage;
   }
 
@@ -104,7 +108,10 @@ export function move(dir) {
       ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
       : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
     // Left/right never jumps to a different row: at the end of a row it stays put.
-    if (axis === 'x' && overlap === 0 && Math.abs(bc.y - ac.y) > Math.max(a.height, b.height)) continue;
+    // (Rows of titles only: elsewhere, such as from the Settings menu to a button
+    // lower down in the panel beside it, right must still get there.)
+    const inRows = from.closest('.row-track, .grid') || el.closest('.row-track, .grid');
+    if (axis === 'x' && inRows && overlap === 0 && Math.abs(bc.y - ac.y) > Math.max(a.height, b.height)) continue;
     const cross = overlap > 0 ? 0 : (axis === 'x' ? Math.abs(bc.y - ac.y) : Math.abs(bc.x - ac.x));
     // A candidate in a straight line always beats a diagonal one unless it is far away,
     // so moving along a header never drops into the row below it.

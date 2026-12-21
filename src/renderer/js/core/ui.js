@@ -79,9 +79,13 @@ export function pinPrompt({ title = 'Enter PIN', message = '', length = 4, verif
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clr', '0', 'del'].map(k =>
       h('button.btn', { 'data-nav': '', type: 'button', 'data-nav-autofocus': k === '5' ? '' : null, 'aria-label': k === 'del' ? 'Delete' : k === 'clr' ? 'Clear' : k, on: { click: () => press(k) } },
         k === 'del' ? icon('backspace') : k === 'clr' ? icon('x') : k));
-    const onKey = e => { if (/^\d$/.test(e.key)) { e.stopPropagation(); press(e.key); } };
+    // Digits type; Backspace and Delete remove the last digit (they never close the pad).
+    const onKey = e => {
+      if (/^\d$/.test(e.key)) { e.stopPropagation(); press(e.key); }
+      else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); e.stopPropagation(); press('del'); }
+    };
     window.addEventListener('keydown', onKey, true);
-    const ov = openOverlay(h('div.modal', { style: { width: 'min(26rem, calc(100vw - 4rem))', textAlign: 'center' } },
+    const ov = openOverlay(h('div.modal', { 'data-pin-pad': '', style: { width: 'min(26rem, calc(100vw - 4rem))', textAlign: 'center' } },
       h('h3', title), note, dots, h('div.pin-pad', keys)
     ), { onClose: () => { window.removeEventListener('keydown', onKey, true); if (!settled) resolve(null); } });
   });

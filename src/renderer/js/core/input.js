@@ -79,6 +79,8 @@ function isTextField(el) { return el && (el.tagName === 'INPUT' && !['checkbox',
 window.addEventListener('keydown', e => {
   if (learner) { e.preventDefault(); const r = learner; learner = null; r(e.key === 'Unidentified' ? e.code : e.key); return; }
   document.body.classList.add('using-remote');
+  // The PIN pad takes digits, Backspace and Delete itself (Backspace is otherwise Back).
+  if (document.querySelector('[data-pin-pad]') && (/^\d$/.test(e.key) || e.key === 'Backspace' || e.key === 'Delete')) return;
   const action = actionFor(e.key, e.code);
   for (const fn of listeners) fn({ key: e.key, code: e.code, action });
   if (!action) return;

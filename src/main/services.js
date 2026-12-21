@@ -198,9 +198,18 @@ const titlePages = new WeakMap(); // service page -> the title's page Belvedere 
 const PLAIN_BACK = new Set(['prime', 'tubi']);
 const samePage = (a, b) => { try { const x = new URL(a), y = new URL(b); return x.host === y.host && x.pathname.replace(/\/$/, '') === y.pathname.replace(/\/$/, ''); } catch { return false; } };
 
+const backs = new WeakMap(); // service page -> { url, at, toTitle } of the last Back
+
 function goBack(win, closeNow) {
   const wc = win.webContents, nav = wc.navigationHistory;
   if (closeNow) return win.close();
+  // Back always gets out in the end: a second Back that finds the page where the
+  // last one left it (a site holding on to its page, as Pluto TV's live mini player
+  // does), or the Back right after returning to the title's page, closes the window.
+  const now = Date.now(), last = backs.get(wc), here = wc.getURL();
+  if (last && ((last.url === here && now - last.at < 5000) || (last.toTitle && now - last.at < 30000))) return win.close();
+  backs.set(wc, { url: here, at: now, toTitle: false });
+  const markTitle = () => backs.set(wc, { url: here, at: now, toTitle: true });
   const id = serviceIdOf(wc);
   const known = titlePages.get(wc);
   const pattern = deeplinks.titlePattern(id);
@@ -213,9 +222,9 @@ function goBack(win, closeNow) {
   // The most recent title's page in this window's history.
   const entries = typeof nav.getAllEntries === 'function' ? nav.getAllEntries() : [];
   for (let i = nav.getActiveIndex() - 1; i >= 0; i--) {
-    if (entries[i] && isTitle(entries[i].url)) { nav.goToIndex(i); return; }
+    if (entries[i] && isTitle(entries[i].url)) { markTitle(); nav.goToIndex(i); return; }
   }
-  if (known) { wc.loadURL(known); return; }   // e.g. Netflix, opened straight into its player
+  if (known) { markTitle(); wc.loadURL(known); return; }   // e.g. Netflix, opened straight into its player
   if (nav.canGoBack()) nav.goBack(); else win.close();
 }
 

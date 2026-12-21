@@ -132,11 +132,29 @@ ipcRenderer.invoke('pad:config').then(cfg => {
 // the time left, to the main process, which mutes and covers the ad.
 const TIME = /(?:^|[^\d:])(\d{1,2}):([0-5]\d)(?![\d:])/g;
 const SECS = /\b(\d{1,3})\s*(?:s|sec|secs|seconds)\b/i;
-const AD_WORD = /(?:^|[^A-Za-z])(Ad|ad|Ads|ADS|Advertisement|ADVERTISEMENT|Commercial|COMMERCIAL|Sponsored)(?![A-Za-z])/;
+// English, and the languages a region-routed service may show (Italian "Pubblicità", German "Werbung", …).
+const AD_WORD = /(?:^|[^A-Za-zÀ-ÿ])(Ad|ad|Ads|ADS|Advertisement|ADVERTISEMENT|Commercial|COMMERCIAL|Sponsored|Pubblicità|PUBBLICITÀ|Annuncio|Werbung|WERBUNG|Anzeige|Publicité|PUBLICITÉ|Publicidad|PUBLICIDAD|Anuncio|Publicidade|Reclame|Advertentie)(?![A-Za-zÀ-ÿ])/;
 const AD_UPPER = /(?:^|[^A-Za-z])AD(?![A-Za-z])/;   // "AD" is also Audio Description: only with a countdown in the same text
-const STRONG = /\b(?:ads?|ad break)\s+\d+\s+(?:of|\/)\s+\d+\b|\b(?:video|show|program|programme|content|episode|movie)\s+will\s+(?:resume|start|begin|play)\b|\bad break\b|\bcommercial break\b/i;
+const STRONG = /\b(?:ads?|ad break|pubblicità|werbung|publicité|publicidad|anuncio)\s*\d+\s*(?:of|di|von|sur|de|\/)\s*\d+|\b(?:video|show|program|programme|content|episode|movie)\s+will\s+(?:resume|start|begin|play)\b|\bad break\b|\bcommercial break\b/i;
 const NOT_AD = /audio desc|add to|download|adult/i;
-const LABEL_ONLY = /^(?:Ad|Ads|Advertisement|ADVERTISEMENT|Sponsored)(?:\s+\d+\s+(?:of|\/)\s+\d+)?$/; // a label alone, its countdown elsewhere
+const LABEL_ONLY = /^(?:Ad|Ads|Advertisement|ADVERTISEMENT|Sponsored|Pubblicità|Werbung|Anzeige|Publicité|Publicidad|Anuncio|Publicidade)(?:\s*\d+\s*(?:of|di|von|sur|de|\/)\s*\d+)?$/;
+
+// Services whose ad label is known (from ad notes): [label, countdown] selectors.
+const KNOWN_ADS = [
+  ['[data-uia="ads-info-container"]', '[data-uia="ads-info-time"]'],                 // Netflix
+  ['[data-testid="player-ux-ad-label"]', '[data-testid="player-ux-ad-timer"]'],      // HBO Max
+  ['.atvwebplayersdk-ad-timer-remaining-time', '.atvwebplayersdk-ad-timer-remaining-time'] // Prime Video
+];
+// The page and every open shadow root in it.
+function allRoots() {
+  const roots = [document];
+  for (let i = 0; i < roots.length && roots.length < 500; i++) {
+    const w = document.createTreeWalker(roots[i] === document ? document.documentElement : roots[i], NodeFilter.SHOW_ELEMENT);
+    for (let n = w.currentNode; n; n = w.nextNode()) if (n.shadowRoot) roots.push(n.shadowRoot);
+  }
+  return roots;
+}
+const deepQuery = (sel, roots) => { for (const r of roots) { const hit = r.querySelector(sel); if (hit) return hit; } return null; }; // a label alone, its countdown elsewhere
 
 // Every text node, inside open shadow roots too.
 function* texts(root, budget = { n: 30000 }) {
@@ -151,6 +169,8 @@ const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bot
 
 function seconds(text) {
   const times = [...String(text).matchAll(TIME)].map(m => Number(m[1]) * 60 + Number(m[2]));
+  const bare = /(?:^|\s):([0-5]\d)(?!\d)/.exec(String(text)); // HBO Max writes 13 seconds as ":13"
+  if (!times.length && bare) return Number(bare[1]);
   if (times.length >= 2 && /\d\s*\/\s*\d/.test(text)) return Math.max(0, times[1] - times[0]); // "0:05 / 0:30"
   if (times.length) return Math.min(...times);
   const s = SECS.exec(text);
@@ -192,6 +212,13 @@ function detectAd() {
     const left = label ? seconds(label.textContent) : null;
     const v = yt.querySelector('video');
     return { text: 'YouTube ad', remaining: left ?? (v && v.duration ? Math.round(v.duration - v.currentTime) : null) };
+  }
+  const roots = allRoots();
+  for (const [labelSel, timeSel] of KNOWN_ADS) {
+    const lab = deepQuery(labelSel, roots);
+    if (!lab || !visibleEl(lab)) continue;
+    const time = deepQuery(timeSel, roots);
+    return { text: (lab.innerText || lab.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80), remaining: time ? seconds(time.textContent) : null };
   }
   const area = video.getBoundingClientRect();
   let label = null;

@@ -398,6 +398,9 @@ app.whenReady().then(async () => {
   } else widevine = 'missing';
   store.load();
   store.update('homeBoot', n => (Number(n) || 0) + 1); // rotates the home page's genres
+  // With several profiles, every start begins at "Who's watching?" with no one
+  // signed in, so a profile's PIN can't be skipped by backing out of the picker.
+  if (store.get('profiles').length > 1) store.set('activeProfileId', null);
   library.registerProtocol();
   library.useCatalog(catalog);
   services.setKeyHandler(remoteAction);

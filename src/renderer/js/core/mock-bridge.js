@@ -48,7 +48,7 @@ let mockAdCover = true;
 let settings = { remote: { keymap: null, device: null }, display: { startFullscreen: true, reduceMotion: false }, updates: { channel: 'latest' } };
 let setupDone = new URLSearchParams(location.search).has('setup') ? false : true;
 let watchlist = [];
-let parental = { hasAdminPin: true, unlocked: true, matureGate: true };
+let parental = { hasAdminPin: true, unlocked: !/[?&]locked/.test(location.search), matureGate: true }; // ?locked starts with Settings locked
 const wait = (v, ms = 120) => new Promise(r => setTimeout(() => r(structuredClone(v)), ms));
 const fail = code => { const e = new Error(code); e.code = code; return Promise.reject(e); };
 

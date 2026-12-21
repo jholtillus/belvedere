@@ -149,16 +149,19 @@ function openWindow(id, url, { fullscreen, parent }) {
   const win = new BrowserWindow({ parent, fullscreen, backgroundColor: '#0B0F15', autoHideMenuBar: true, show: false, webPreferences });
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !keyHandler) return;
+    if (Date.now() < ownKeysUntil) return; // a key Belvedere pressed for the remote or controller
     const action = keyHandler(input);
     // Quick buttons (black screen, mute) work on any key they are set to; while
     // the screen is black, any key brings it back.
     // While an ad is covered, any other button shows it (sound stays off until it ends).
+    const playKey = action === 'playPause' || input.key === ' ' || input.key === 'MediaPlayPause' || input.key === 'MediaPlay' || input.key === 'MediaPause';
+    if (playKey && ads.covering() && !quick.isBlackout()) { event.preventDefault(); playPauseUnderCover(win.webContents); return; }
     if (action !== 'blackout' && action !== 'mute' && ads.dismiss()) { event.preventDefault(); return; }
     if (action === 'blackout' && !quick.isBlackout()) ads.noteManual();
     const quickAction = action === 'blackout' || action === 'mute' ? action : quick.isBlackout() ? 'lift' : null;
     if (quickAction && quick.handle(quickAction, win)) { event.preventDefault(); return; }
     // A remote's or controller's Play / Pause key: the Space bar, which every service's player uses.
-    if (input.key === 'MediaPlayPause' || input.key === 'MediaPlay' || input.key === 'MediaPause') { event.preventDefault(); pressKey(win.webContents, KEYS.playPause); return; }
+    if (input.key === 'MediaPlayPause' || input.key === 'MediaPlay' || input.key === 'MediaPause') { event.preventDefault(); playPause(win.webContents); return; }
     // Backspace and printable keys belong to the site (search boxes, sign-in forms).
     if (input.key === 'Backspace' || input.key.length === 1) return;
     if (action === 'home') { event.preventDefault(); win.close(); }
@@ -374,7 +377,43 @@ const KEYS = {
   nextControl: { keyCode: 'Tab' }, prevControl: { keyCode: 'Tab', modifiers: ['shift'] }
 };
 
+// Play / pause: the Space bar every player uses. A button left focused on the
+// player (full screen, skip, a menu) would take the Space press itself, so focus
+// is taken off it first; if the video still hasn't changed, it is told directly.
+const VIDEO_STATE = `(() => {
+  let a = document.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  if (a && a !== document.body && !a.matches('input, textarea, select, [contenteditable=""], [contenteditable=true]')) a.blur();
+  const vids = []; const walk = r => { for (const el of r.querySelectorAll('*')) { if (el.tagName === 'VIDEO') vids.push(el); if (el.shadowRoot) walk(el.shadowRoot); } };
+  walk(document);
+  const area = v => { const r = v.getBoundingClientRect(); return r.width * r.height; };
+  const v = vids.filter(v => v.readyState >= 1).sort((x, y) => area(y) - area(x))[0];
+  window.__bvVideo = v || null;
+  return v ? (v.paused ? 'paused' : 'playing') : null;
+})()`;
+const VIDEO_NOW = `(() => { const v = window.__bvVideo; return v && v.isConnected ? (v.paused ? 'paused' : 'playing') : null; })()`;
+const VIDEO_TOGGLE = `(() => { const v = window.__bvVideo; if (!v || !v.isConnected) return false; if (v.paused) v.play().catch(() => {}); else v.pause(); return true; })()`;
+async function playPause(wc) {
+  if (wc.isDestroyed()) return null;
+  const before = await wc.executeJavaScript(VIDEO_STATE, true).catch(() => null);
+  if (wc.isDestroyed()) return null;
+  pressKey(wc, KEYS.playPause);
+  if (!before) return null;
+  await new Promise(r => setTimeout(r, 450));
+  if (wc.isDestroyed()) return before;
+  if (await wc.executeJavaScript(VIDEO_NOW, true).catch(() => null) === before) await wc.executeJavaScript(VIDEO_TOGGLE, true).catch(() => {});
+  return before;
+}
+// Play while an ad cover is up (a paused player shows one): the video starts
+// first, then the cover goes, so as little of the ad shows as possible.
+function playPauseUnderCover(wc) {
+  playPause(wc).then(() => setTimeout(() => ads.dismiss(), 150));
+}
+
+// Keys Belvedere sends itself come back through before-input-event: they are let through untouched.
+let ownKeysUntil = 0;
 function pressKey(wc, { keyCode, char, modifiers = [] }) {
+  ownKeysUntil = Date.now() + 150;
   wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
   if (char) wc.sendInputEvent({ type: 'char', keyCode: char, modifiers });
   wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
@@ -408,6 +447,7 @@ function registerPadBridge() {
   ipcMain.on('pad:action', (event, action, x, y) => {
     if (!isService(event.sender) || !padEnabled()) return;
     const wc = event.sender;
+    if (action === 'playPause' && ads.covering() && !quick.isBlackout()) return playPauseUnderCover(wc);
     if (action !== 'blackout' && action !== 'mute' && ads.dismiss()) return;
     if (action === 'blackout' && !quick.isBlackout()) ads.noteManual();
     const quickAction = action === 'blackout' || action === 'mute' ? action : quick.isBlackout() ? 'lift' : null;
@@ -425,6 +465,7 @@ function registerPadBridge() {
       setTimeout(() => { if (!wc.isDestroyed()) wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); }, 40);
       return;
     }
+    if (action === 'playPause') return playPause(wc);
     if (KEYS[action]) pressKey(wc, KEYS[action]);
   });
 }

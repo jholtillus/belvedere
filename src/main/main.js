@@ -209,16 +209,16 @@ function registerIpc() {
   });
   handle('ads:get', () => {
     const s = store.get('streaming') || {};
-    return { enabled: require('./ads').enabled(), notes: require('fs').existsSync(require('./ads').notesFile()), music: s.adMusic !== false, volume: s.adMusicVolume ?? 0.45, autoPlay: s.autoPlayMovies !== false };
+    return { enabled: require('./ads').enabled(), notes: require('fs').existsSync(require('./ads').notesFile()), music: s.adMusic !== false, volume: s.adMusicLevel ?? 1, autoPlay: s.autoPlayMovies !== false };
   });
   handle('streaming:setAutoPlay', on => { requireAdmin(); store.update('streaming', s => ({ ...s, autoPlayMovies: Boolean(on) })); return Boolean(on); });
   handle('ads:setMusic', ({ music, volume } = {}) => {
     requireAdmin();
     store.update('streaming', s => ({ ...s,
       ...(music === undefined ? {} : { adMusic: Boolean(music) }),
-      ...(volume === undefined ? {} : { adMusicVolume: Math.min(1, Math.max(0.05, Number(volume) || 0.45)) }) }));
+      ...(volume === undefined ? {} : { adMusicLevel: Math.min(1, Math.max(0.05, Number(volume) || 1)) }) }));
     const s = store.get('streaming');
-    return { music: s.adMusic !== false, volume: s.adMusicVolume ?? 0.45 };
+    return { music: s.adMusic !== false, volume: s.adMusicLevel ?? 1 };
   });
   handle('music:openFolder', () => require('./music').openFolder());
   handle('ads:set', on => { requireAdmin(); store.update('streaming', s => ({ ...s, adCover: Boolean(on) })); if (!on) require('./ads').finish(); return { enabled: Boolean(on) }; });
@@ -262,9 +262,9 @@ function registerIpc() {
   handle('reviews:external', () => reviews.openExternal());
 
   // Catalog
-  handle('catalog:discover', f => catalog.discover(f));
+  handle('catalog:discover', f => catalog.discover(catalog.forProfile(activeProfile(), f)));
   handle('catalog:trending', t => catalog.trending(t));
-  handle('catalog:search', q => catalog.search(q));
+  handle('catalog:search', q => catalog.search(q, { kidsOnly: catalog.kidsOnly(activeProfile()) }));
   handle('catalog:details', (type, id) => catalog.details(type, id));
   handle('catalog:genres', t => catalog.genres(t));
   handle('catalog:ratings', items => catalog.ratings(items));

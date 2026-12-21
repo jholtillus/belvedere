@@ -62,9 +62,25 @@ function shuffle(list, seed) {
   return out;
 }
 
+// A kids profile sees family and children's titles only: these genres, and none of the excluded ones.
+const KIDS_GENRES = { movie: [10751, 16], tv: [10762, 10751, 16] };
+const NOT_FOR_KIDS = { movie: [27, 53, 80, 10752], tv: [80, 10764, 10767, 10768] }; // horror, thriller, crime, war / crime, reality, talk, politics
+const kidsFit = (item, type) => {
+  const ids = item.genreIds || [];
+  return ids.some(g => KIDS_GENRES[type].includes(g)) && !ids.some(g => NOT_FOR_KIDS[type].includes(g));
+};
+
+// The ratings up to a cap, as TMDB's "any of" list. TMDB's own "up to" filter
+// also lets in NR (not rated), which it counts as the lowest rating.
+const upTo = (cap, type) => {
+  const scale = type === 'tv' ? parental.TV_RATINGS : parental.MOVIE_RATINGS;
+  const i = scale.indexOf(cap);
+  return i < 0 ? null : scale.slice(0, i + 1).join('|');
+};
+
 const MONETIZATION = { subscription: 'flatrate', free: 'free', ads: 'ads', rent: 'rent', buy: 'buy' };
 
-// filters: { type, services[], genres[], yearFrom, yearTo, minScore, maxRuntime, monetization[], sort, certificationLte, page }
+// filters: { type, services[], genres[], yearFrom, yearTo, minScore, maxRuntime, monetization[], sort, certificationLte, kidsOnly, page }
 async function discover(filters = {}) {
   const { region } = cfg();
   const type = filters.type === 'tv' ? 'tv' : 'movie';
@@ -76,7 +92,9 @@ async function discover(filters = {}) {
     watch_region: region,
     with_watch_providers: providerIds.join('|'),
     with_watch_monetization_types: (filters.monetization || []).map(m => MONETIZATION[m]).filter(Boolean).join('|'),
-    with_genres: (filters.genres || []).join('|'),
+    // Kids: the chosen genres, else the family and children's genres (checked again below).
+    with_genres: (filters.genres || []).length ? filters.genres.join('|') : filters.kidsOnly ? KIDS_GENRES[type].join('|') : '',
+    without_genres: filters.kidsOnly ? NOT_FOR_KIDS[type].join(',') : undefined,
     [`${dateKey}.gte`]: filters.yearFrom ? `${filters.yearFrom}-01-01` : undefined,
     [`${dateKey}.lte`]: filters.yearTo ? `${filters.yearTo}-12-31` : undefined,
     'vote_average.gte': filters.minScore || undefined,
@@ -88,7 +106,8 @@ async function discover(filters = {}) {
   if (filters.certificationLte) {
     // US ratings for both: TMDB orders TV ratings TV-Y < TV-Y7 < TV-G < TV-PG < TV-14 < TV-MA.
     params.certification_country = 'US';
-    params['certification.lte'] = filters.certificationLte;
+    params.certification = upTo(filters.certificationLte, type) || undefined;
+    if (!params.certification) params['certification.lte'] = filters.certificationLte;
   }
   // Newest first: only what has already come out.
   if (/release_date\.desc$/.test(filters.sort || '') && !filters.yearTo) params[`${dateKey}.lte`] = new Date().toISOString().slice(0, 10);
@@ -108,16 +127,20 @@ async function discover(filters = {}) {
     return random ? { ...d, page: n, total_pages: order.length, results: shuffle(d.results || [], seed * 31 + n) } : d;
   };
   let data = await fetchPage(params.page);
-  let results = data.results.map(r => normalize(r, type));
   // TMDB's rating filter is dependable for movies only, so a TV cap is also
-  // checked against each show's US rating. Unrated shows are left out. If a
-  // whole page drops out, read on (up to two more pages) so it isn't empty.
-  if (type === 'tv' && filters.certificationLte) {
-    results = await capTv(results, filters.certificationLte);
-    for (let extra = 0; !results.length && extra < 2 && data.page < data.total_pages; extra++) {
-      data = await fetchPage(data.page + 1);
-      results = await capTv(data.results.map(r => normalize(r, type)), filters.certificationLte);
-    }
+  // checked against each show's US rating. Unrated shows are left out. A kids
+  // profile keeps family and children's titles only. If a whole page drops out,
+  // read on (up to two more pages) so it isn't empty.
+  const keep = async list => {
+    let out = list.map(r => normalize(r, type));
+    if (filters.kidsOnly) out = out.filter(i => kidsFit(i, type));
+    if (type === 'tv' && filters.certificationLte) out = await capTv(out, filters.certificationLte);
+    return out;
+  };
+  let results = await keep(data.results || []);
+  for (let extra = 0; !results.length && extra < 2 && data.page < data.total_pages && (filters.kidsOnly || (type === 'tv' && filters.certificationLte)); extra++) {
+    data = await fetchPage(data.page + 1);
+    results = await keep(data.results || []);
   }
   return { page: data.page, totalPages: data.total_pages, results };
 }
@@ -127,10 +150,24 @@ async function trending(type = 'all') {
   return data.results.filter(r => r.media_type !== 'person').map(r => normalize(r));
 }
 
-async function search(query) {
+async function search(query, { kidsOnly } = {}) {
   const data = await tmdb('/search/multi', { query, include_adult: false });
-  return data.results.filter(r => r.media_type !== 'person').map(r => normalize(r));
+  return data.results.filter(r => r.media_type !== 'person').map(r => normalize(r))
+    .filter(i => !kidsOnly || kidsFit(i, i.type === 'tv' ? 'tv' : 'movie'));
 }
+
+// What the profile may see, applied to every catalog list whatever the renderer asks:
+// the stricter of the chosen and the profile's rating caps, and kids-only titles.
+function forProfile(profile, filters = {}) {
+  if (!profile) return filters;
+  const type = filters.type === 'tv' ? 'tv' : 'movie';
+  const scale = type === 'tv' ? parental.TV_RATINGS : parental.MOVIE_RATINGS;
+  const limit = type === 'tv' ? profile.maxTvRating : profile.maxMovieRating;
+  const asked = scale.indexOf(filters.certificationLte), own = scale.indexOf(limit);
+  const capped = own >= 0 && own < scale.length - 1 ? (asked >= 0 && asked < own ? filters.certificationLte : limit) : filters.certificationLte;
+  return { ...filters, certificationLte: capped || null, kidsOnly: kidsOnly(profile) };
+}
+const kidsOnly = profile => Boolean(profile && profile.kind === 'kids' && profile.familyOnly !== false);
 
 async function details(type, tmdbId) {
   const { region } = cfg();
@@ -234,4 +271,4 @@ async function providers(items) {
   return out;
 }
 
-module.exports = { raw: tmdb, discover, trending, search, details, genres, matchLocal, hasKey, ratings, test, providers };
+module.exports = { forProfile, kidsOnly, raw: tmdb, discover, trending, search, details, genres, matchLocal, hasKey, ratings, test, providers };

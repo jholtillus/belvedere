@@ -64,13 +64,25 @@ function showCursor() {
   if (!cursor) {
     cursor = document.createElement('div');
     cursor.setAttribute('aria-hidden', 'true');
-    cursor.style.cssText = 'position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;'
-      + 'background:rgba(255,255,255,.92);border:3px solid #6EA8FE;box-shadow:0 2px 10px rgba(0,0,0,.6);'
+    cursor.style.cssText = 'position:fixed;inset:auto;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;padding:0;border-radius:50%;'
+      + 'background:rgba(255,255,255,.92);border:3px solid #6EA8FE;box-shadow:0 2px 10px rgba(0,0,0,.6);overflow:visible;'
       + 'pointer-events:none;z-index:2147483647;transition:opacity .2s;';
+    // A popover sits in the page's top layer, so the dot also shows over a player in full screen.
+    cursor.setAttribute('popover', 'manual');
     (document.body || document.documentElement).appendChild(cursor);
+    raiseCursor();
+    document.addEventListener('fullscreenchange', () => setTimeout(raiseCursor, 50));
   }
+  // Something else may have entered the top layer (a full-screen player): go back above it.
+  if (document.fullscreenElement && cursor.__fs !== document.fullscreenElement) { cursor.__fs = document.fullscreenElement; raiseCursor(); }
   cursor.style.opacity = '1';
   cursor.style.transform = `translate(${pointer.x}px, ${pointer.y}px)`;
+}
+
+function raiseCursor() {
+  if (!cursor) return;
+  try { if (cursor.matches(':popover-open')) cursor.hidePopover(); cursor.showPopover(); } catch { /* no popover support: stays in the page */ }
+  if (!cursor.isConnected) (document.body || document.documentElement).appendChild(cursor);
 }
 
 function hideCursorIfIdle(now) {
@@ -176,6 +188,14 @@ const clean = s => String(s || '').replace(/[\u200e\u200f\u2066-\u2069\u202a-\u2
 // one text with the clock, "1 of 1:13" would otherwise be 1:13 instead of 0:13.
 const POD = /\b\d{1,2}\s*(?:of|di|von|de|sur|på|van)\s*\d(?=\d?\s*:|\D|$)\d?/gi;
 
+// Which ad of the break this is: "1 of 2" -> { index: 1, count: 2 }.
+function podOf(text) {
+  const m = clean(text).match(POD);
+  if (!m) return null;
+  const [index, count] = (m[0].match(/\d+/g) || []).map(Number);
+  return index >= 1 && count >= index && count <= 12 ? { index, count } : null;
+}
+
 function seconds(text) {
   text = clean(text).replace(POD, ' ');
   const times = [...String(text).matchAll(TIME)].map(m => Number(m[1]) * 60 + Number(m[2]));
@@ -237,7 +257,9 @@ function detectAd() {
       const s = seconds(t.innerText || t.textContent); // innerText keeps the gap the player draws between "1 of 2" and the time
       if (s !== null) { remaining = s; break; }
     }
-    return { text: clean(lab.innerText || lab.textContent).slice(0, 80), remaining };
+    const labText = clean(lab.innerText || lab.textContent);
+    const pod = podOf(labText) || own.concat(roots.flatMap(r => [...r.querySelectorAll(timeSel)])).map(t => podOf(t.innerText || t.textContent)).find(Boolean) || null;
+    return { text: labText.slice(0, 80), remaining, pod };
   }
   const area = video.getBoundingClientRect();
   let label = null;
@@ -255,7 +277,7 @@ function detectAd() {
     const text = around(el);
     if (NOT_AD.test(text)) continue;
     const left = seconds(text);
-    if (left !== null || strong) return { text: text.slice(0, 80), remaining: left };
+    if (left !== null || strong) return { text: text.slice(0, 80), remaining: left, pod: podOf(text) };
     // "Ad" on its own over the picture: an ad, with its countdown drawn elsewhere.
     if (!label && LABEL_ONLY.test(own) && overlaps(el.getBoundingClientRect(), area)) label = { text: own, remaining: null };
   }
@@ -272,7 +294,7 @@ function watchAds() {
   // Two sightings in a row start the cover; about two seconds without one ends it.
   if (!adOn && hits >= 2) adOn = true;
   else if (adOn && misses >= 3) adOn = false;
-  const report = adOn ? { ad: true, remaining: found ? found.remaining : null, text: found ? found.text : '' } : { ad: false };
+  const report = adOn ? { ad: true, remaining: found ? found.remaining : null, text: found ? found.text : '', pod: found ? found.pod || null : null } : { ad: false };
   const key = JSON.stringify(report);
   if (key !== lastSent && (found || !adOn)) { lastSent = key; ipcRenderer.send('ad:state', report); }
   setTimeout(watchAds, 700);

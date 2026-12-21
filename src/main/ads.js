@@ -25,7 +25,7 @@ let currentWindow = () => null;
 const enabled = () => (store.get('streaming') || {}).adCover !== false;
 // Music over ad breaks (music.js): on unless switched off; level 0–1 of the cover's own volume.
 const musicOn = () => (store.get('streaming') || {}).adMusic !== false;
-const musicLevel = () => { const v = Number((store.get('streaming') || {}).adMusicVolume); return Number.isFinite(v) ? Math.min(1, Math.max(0.05, v)) : 0.45; };
+const musicLevel = () => { const v = Number((store.get('streaming') || {}).adMusicLevel); return Number.isFinite(v) ? Math.min(1, Math.max(0.05, v)) : 1; };
 function playNext() {
   if (!cover || cover.isDestroyed() || !musicOn()) return;
   const track = require('./music').pick();
@@ -52,7 +52,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
   .np-text i { color: #cfc6b4; }
   .np-credit { margin-top: .8vh; font-size: .8vw; color: #6f685c; }
   @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
-</style></head><body><div class="box"><div class="label">Ad</div><div class="time none" id="t">Ad break</div>
+</style></head><body><div class="box"><div class="label" id="l">Ad</div><div class="time none" id="t">Ad break</div>
 <div class="sub" id="s">Picture and sound return when it ends · any button to show it</div></div>
 <div class="np" id="np"><div class="np-head"><b>♪</b>Now playing</div><div class="np-lane"><span class="np-text" id="npt"></span></div><div class="np-credit" id="npc"></div></div>
 <audio id="a" preload="auto"></audio>
@@ -71,7 +71,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
   window.playMusic = (track, vol) => {
     level = vol; window.needNext = false;
     audio.src = track.url; audio.volume = 0;
-    audio.play().then(() => ramp(level, 2500)).catch(() => { window.needNext = true; });
+    audio.play().then(() => ramp(level, 1500)).catch(() => { window.needNext = true; });
     const text = (track.composer ? track.composer + ' — ' : '') + track.piece;
     const el = document.getElementById('npt');
     el.textContent = '';
@@ -83,10 +83,11 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
   window.stopMusic = () => {
     document.getElementById('np').classList.remove('on');
     if (audio.paused) return;
-    ramp(0, 1800, () => { audio.pause(); audio.removeAttribute('src'); audio.load(); });
+    ramp(0, 1200, () => { audio.pause(); audio.removeAttribute('src'); audio.load(); });
   };
   window.musicPlaying = () => !audio.paused;
-  window.setTime = s => {
+  window.setTime = (s, pod) => {
+    document.getElementById('l').textContent = pod && pod.count > 1 ? 'Ad ' + pod.index + ' of ' + pod.count : 'Ad';
     const t = document.getElementById('t');
     if (s == null) { t.textContent = 'Ad break'; t.className = 'time none'; return; }
     t.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -107,10 +108,78 @@ function makeCover() {
   cover.on('closed', () => { cover = null; });
 }
 
+// ---------- Fades ----------
+// The cover fades in and out (quickly) rather than cutting.
+const FADE_IN_MS = 220, FADE_OUT_MS = 320;
+let fading = null;
+function fadeCover(to, ms, done) {
+  clearInterval(fading);
+  if (!cover || cover.isDestroyed()) return;
+  const from = cover.getOpacity(), steps = Math.max(1, Math.round(ms / 16)); let i = 0;
+  fading = setInterval(() => {
+    if (!cover || cover.isDestroyed()) return clearInterval(fading);
+    i++; cover.setOpacity(from + (to - from) * Math.min(1, i / steps));
+    if (i >= steps) { clearInterval(fading); fading = null; if (done) done(); }
+  }, 16);
+}
+function showCover() { if (!cover || cover.isDestroyed()) return; if (!cover.isVisible()) cover.setOpacity(0); cover.showInactive(); cover.moveTop(); fadeCover(1, FADE_IN_MS); }
+function hideCover() { if (!cover || cover.isDestroyed() || !cover.isVisible()) return; fadeCover(0, FADE_OUT_MS, () => { if (cover && !cover.isDestroyed()) cover.hide(); }); }
+
+// The service's own sound: eased down before it is muted, and back up after.
+// Each player's volume is put back exactly as it was.
+const MEDIA_RAMP = `((to, ms) => {
+  const all = []; const walk = r => { for (const el of r.querySelectorAll('*')) { if (el instanceof HTMLMediaElement) all.push(el); if (el.shadowRoot) walk(el.shadowRoot); } };
+  walk(document);
+  return new Promise(done => {
+    const media = all.map(m => { if (m.__bvVol === undefined) m.__bvVol = m.volume; return { m, from: to ? 0 : m.volume, target: to ? m.__bvVol : 0 }; });
+    if (!media.length) return done(true);
+    if (to) for (const x of media) x.m.volume = 0;
+    const steps = Math.max(1, Math.round(ms / 30)); let i = 0;
+    const t = setInterval(() => {
+      i++;
+      for (const x of media) { try { x.m.volume = Math.min(1, Math.max(0, x.from + (x.target - x.from) * (i / steps))); } catch {} }
+      if (i >= steps) { clearInterval(t); if (to) for (const x of media) { try { x.m.volume = x.m.__bvVol; } catch {} delete x.m.__bvVol; } done(true); }
+    }, 30);
+  });
+})`;
+function fadeOutSound(wc) {
+  // Down over a quarter second, then muted; the players' volumes go back to where they were (still muted).
+  wc.executeJavaScript(`${MEDIA_RAMP}(0, 250)`, true).catch(() => {}).then(() => {
+    if (wc.isDestroyed() || !active || active.wc !== wc) return;
+    wc.setAudioMuted(true);
+    wc.executeJavaScript(`document.querySelectorAll('video, audio').forEach(m => { if (m.__bvVol !== undefined) { m.volume = m.__bvVol; delete m.__bvVol; } })`, true).catch(() => {});
+  });
+}
+function fadeInSound(wc) {
+  if (wc.isDestroyed()) return;
+  if (quick.isMuted()) { wc.setAudioMuted(true); return; }
+  wc.executeJavaScript(`document.querySelectorAll('video, audio').forEach(m => { m.__bvVol = m.volume; m.volume = 0; })`, true).catch(() => {}).then(() => {
+    if (wc.isDestroyed()) return;
+    wc.setAudioMuted(false);
+    wc.executeJavaScript(`${MEDIA_RAMP}(1, 700)`, true).catch(() => {});
+  });
+}
+
+// ---------- The time left in the break ----------
+// Some players (HBO Max) count down one ad at a time and say which ad of the
+// break it is ("1 of 2 :13"). The break's time is the current ad's time plus the
+// ads still to come, each taken to be as long as the ads seen so far in the break.
+function breakTime(report) {
+  const left = report.remaining;
+  if (!Number.isFinite(left)) return left;
+  const pod = report.pod;
+  if (!pod || !(pod.count > 1)) return left;
+  const lens = active.lens || (active.lens = {});
+  if (!(lens[pod.index] >= left)) lens[pod.index] = left; // each ad's length: its first (largest) reading
+  const seen = Object.values(lens);
+  const each = seen.reduce((a, b) => a + b, 0) / seen.length;
+  return left + Math.max(0, pod.count - pod.index) * Math.round(each);
+}
+
 function paint() {
   if (!cover || cover.isDestroyed() || !active) return;
   const s = Number.isFinite(active.remaining) ? Math.max(0, Math.round(active.remaining)) : null;
-  cover.webContents.executeJavaScript(`setTime(${s === null ? 'null' : s})`).catch(() => {});
+  cover.webContents.executeJavaScript(`setTime(${s === null ? 'null' : s}, ${JSON.stringify(active.pod || null)})`).catch(() => {});
 }
 
 // Counts down between the page's reports, so the clock moves every second.
@@ -126,14 +195,14 @@ function tick() {
 function start(wc, report) {
   const win = BrowserWindow.fromWebContents(wc);
   if (!win) return;
-  active = { wc, win, remaining: report.remaining, dismissed: false, text: report.text, service: serviceOf(wc) };
-  wc.setAudioMuted(true);
+  active = { wc, win, remaining: null, dismissed: false, text: report.text, service: serviceOf(wc), pod: report.pod || null };
+  active.remaining = breakTime(report);
+  fadeOutSound(wc);
   if (!cover) makeCover();
   const display = screen.getDisplayMatching(win.getBounds());
   cover.setBounds(quick.overscan(display.bounds));
   paint();
-  cover.showInactive();
-  cover.moveTop();
+  showCover();
   const startMusic = () => playNext();
   if (cover.webContents.isLoading()) cover.webContents.once('did-finish-load', startMusic); else startMusic();
   clearInterval(ticker);
@@ -149,15 +218,15 @@ function finish() {
   const { wc } = active;
   clearInterval(ticker); clearTimeout(active.limit);
   active = null;
-  if (!wc.isDestroyed()) wc.setAudioMuted(quick.isMuted());
-  if (cover && !cover.isDestroyed()) { cover.webContents.executeJavaScript('stopMusic()').catch(() => {}); cover.hide(); } // the music fades out as the show returns
+  if (!wc.isDestroyed()) fadeInSound(wc);
+  if (cover && !cover.isDestroyed()) { cover.webContents.executeJavaScript('stopMusic()').catch(() => {}); hideCover(); } // the music fades out as the show returns
 }
 
 // Any button while covered: show the ad (sound stays off) until it ends.
 function dismiss() {
   if (!active || active.dismissed) return false;
   active.dismissed = true;
-  if (cover && !cover.isDestroyed()) cover.hide();
+  hideCover();
   return true;
 }
 const covering = () => Boolean(active && !active.dismissed);
@@ -170,7 +239,10 @@ function update(wc, report) {
       // The countdown runs on its own from the first reading. A later reading only
       // replaces it when it is clearly different (the next ad in a break, say),
       // so the page's own clock doesn't make it jump back and forth.
-      if (Number.isFinite(report.remaining) && (!Number.isFinite(active.remaining) || Math.abs(report.remaining - active.remaining) > 2)) active.remaining = report.remaining;
+      // With "1 of 2", the reading is the break's time (see breakTime).
+      if (report.pod) active.pod = report.pod;
+      const left = breakTime(report);
+      if (Number.isFinite(left) && (!Number.isFinite(active.remaining) || Math.abs(left - active.remaining) > 2)) active.remaining = left;
       active.text = report.text;
       paint();
       return;
@@ -181,7 +253,7 @@ function update(wc, report) {
 }
 
 // ---------- Full screen for players that start inside the page ----------
-const AUTO_FULLSCREEN = new Set(['disney', 'pluto']);
+const AUTO_FULLSCREEN = new Set(['disney', 'pluto', 'tubi']);
 // The player's own full-screen button if there is one (in shadow roots too), else
 // the player itself: the largest box around the video that is still about its size.
 const FULLSCREEN = `(() => {

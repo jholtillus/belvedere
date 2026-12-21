@@ -48,17 +48,29 @@ export function editProfile(profile, onSaved) {
   let pinChange; // undefined = unchanged, '' = remove, '1234' = set
   const pinLabel = h('span', p.hasPin ? 'PIN is set' : 'No PIN');
   const field = (label, control) => h('div.field', h('label', label), control);
+  const limits = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-5)' } });
+  const paintLimits = () => limits.replaceChildren(
+    field('Highest movie rating', choice(MOVIE_RATINGS.map(r => [r, r]), p.maxMovieRating, v => { p.maxMovieRating = v; })),
+    field('Highest TV rating', choice(TV_RATINGS.map(r => [r, r]), p.maxTvRating, v => { p.maxTvRating = v; })),
+    p.kind === 'kids' ? listRow('Family and children’s titles only', 'Streaming lists show family, kids’ and animated titles only, within the rating limits. Unrated titles are never shown to a kids profile.',
+      toggle(p.familyOnly !== false, v => { p.familyOnly = v; }, 'Family titles only')) : null,
+    listRow('Allow unrated local files', 'Home videos and files without a rating.', toggle(p.allowLocalUnrated, v => { p.allowLocalUnrated = v; }, 'Allow unrated')));
+  paintLimits();
   const ov = openOverlay(h('div.modal.wide',
     h('h3', profile ? 'Edit profile' : 'New profile'), h('p', 'Ratings above the limits are hidden or locked for this profile.'),
     h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-5)' } },
-      h('div.form-grid', field('Name', name), field('Type', choice([['adult', 'Adult'], ['kids', 'Kids']], p.kind, v => { p.kind = v; })) ),
+      h('div.form-grid', field('Name', name), field('Type', choice([['adult', 'Adult'], ['kids', 'Kids']], p.kind, v => {
+        // Kids: children's limits and family titles only, as a starting point that can be changed below.
+        p.kind = v;
+        if (v === 'kids') { p.maxMovieRating = 'PG'; p.maxTvRating = 'TV-Y7'; p.familyOnly = true; p.allowLocalUnrated = false; }
+        else { p.maxMovieRating = 'NC-17'; p.maxTvRating = 'TV-MA'; }
+        paintLimits();
+      })) ),
       field('Color', swatches),
-      field('Highest movie rating', choice(MOVIE_RATINGS.map(r => [r, r]), p.maxMovieRating, v => { p.maxMovieRating = v; })),
-      field('Highest TV rating', choice(TV_RATINGS.map(r => [r, r]), p.maxTvRating, v => { p.maxTvRating = v; })),
+      limits,
       field('Services available to this profile', h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, !p.blockedServices.includes(s.id), on => {
         p.blockedServices = on ? p.blockedServices.filter(x => x !== s.id) : [...p.blockedServices, s.id];
       }, { color: s.color })))),
-      listRow('Allow unrated local files', 'Home videos and files without a rating.', toggle(p.allowLocalUnrated, v => { p.allowLocalUnrated = v; }, 'Allow unrated')),
       listRow('Profile PIN', null, pinLabel,
         btn(p.hasPin ? 'Change' : 'Set PIN', { cls: 'sm', onClick: async () => { const pin = await askNewPin('Profile PIN', PROFILE_PIN_LENGTH); if (pin) { pinChange = pin; pinLabel.textContent = 'New PIN ready'; } } }),
         p.hasPin ? btn('Remove', { cls: 'sm ghost danger', onClick: () => { pinChange = ''; pinLabel.textContent = 'PIN will be removed'; } }) : null)),
@@ -76,7 +88,7 @@ async function profilesSection(body, repaint) {
   body.append(panel('Profiles', 'Each profile has its own rating limits, services and optional PIN.',
     h('div.list', profiles.map(p => h('div.list-row', { 'data-nav-group': '' },
       avatar(p),
-      h('div.label', h('strong', p.name), h('span', `${p.kind === 'kids' ? 'Kids' : 'Adult'} · Movies up to ${p.maxMovieRating} · TV up to ${p.maxTvRating}${p.hasPin ? ' · PIN' : ''}`)),
+      h('div.label', h('strong', p.name), h('span', `${p.kind === 'kids' ? (p.familyOnly !== false ? 'Kids · family titles only' : 'Kids') : 'Adult'} · Movies up to ${p.maxMovieRating} · TV up to ${p.maxTvRating}${p.hasPin ? ' · PIN' : ''}`)),
       btn('Edit', { cls: 'sm', icon: icon('edit'), onClick: () => editProfile(p, repaint) }),
       profiles.length > 1 ? btn('', { cls: 'icon sm ghost', icon: icon('trash'), attrs: { 'aria-label': `Delete ${p.name}` }, onClick: async () => {
         if (await confirm({ title: `Delete ${p.name}?`, message: 'Watch progress stays, but this profile and its limits are removed.', okLabel: 'Delete', danger: true })) {
@@ -220,7 +232,7 @@ async function streamingSection(body, repaint) {
       chip('Play music', cover.music !== false, async on => {
         try { await api.services.setAdMusic({ music: on }); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
       }),
-      ...[['Quiet', 0.3], ['Medium', 0.45], ['Louder', 0.6]].map(([name, v]) => chip(name, Math.abs((cover.volume ?? 0.45) - v) < 0.01, async () => {
+      ...[['Quiet', 0.5], ['Medium', 0.75], ['Full', 1]].map(([name, v]) => chip(name, Math.abs((cover.volume ?? 1) - v) < 0.01, async () => {
         try { await api.services.setAdMusic({ volume: v }); } catch (e) { toast(errMsg(e), { error: true }); }
         repaint();
       }))),

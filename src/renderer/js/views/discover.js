@@ -139,6 +139,10 @@ export async function render(el, params = {}) {
   const status = h('div');
 
   const paintChrome = () => {
+    // Redrawing the chips and the Filters button keeps the selection where it was.
+    const was = document.activeElement;
+    const chipAt = serviceBar.contains(was) ? [...serviceBar.children].indexOf(was) : -1;
+    const onFilters = filterBtn.contains(was);
     const n = activeCount(f);
     filterBtn.replaceChildren(btn('Filters', { cls: n ? 'accent' : '', icon: icon('filter'), onClick: () => openFilters(f, genres, apply) }));
     if (n) filterBtn.firstChild.append(h('span.count', { style: { background: 'var(--accent-ink)', color: 'var(--accent)' } }, n));
@@ -146,6 +150,8 @@ export async function render(el, params = {}) {
     serviceBar.replaceChildren(chip('Physical media', f.physical !== false, on => apply({ ...f, physical: on }), { color: 'var(--accent)' }), ...available.map(s => chip(s.name, f.services.includes(s.id), on => {
       f.services = on ? [...f.services, s.id] : f.services.filter(x => x !== s.id); apply(f);
     }, { color: s.color })));
+    if (chipAt >= 0 && serviceBar.children[chipAt]) focus.focus(serviceBar.children[chipAt], { scroll: false });
+    else if (onFilters && filterBtn.firstChild) focus.focus(filterBtn.firstChild, { scroll: false });
   };
 
   const load = async (reset) => {

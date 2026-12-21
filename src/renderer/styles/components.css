@@ -297,9 +297,10 @@
 }
 .reduce-motion .card-art.is-saved, .reduce-motion .saved-tag { animation: none; }
 
-/* On My List: a small gold banner hanging from the top of the poster. */
+/* On My List: a small gold banner hanging from the top right of the poster. */
+.card-art:has(.card-listed) .card-watched { right: calc(var(--s-3) + 1.6rem); }
 .card-listed {
-  position: absolute; top: 0; left: var(--s-3); z-index: 1; width: 1.05rem; height: 1.6rem;
+  position: absolute; top: 0; right: var(--s-3); z-index: 1; width: 1.05rem; height: 1.6rem;
   background: linear-gradient(180deg, #f0c766, #d9a63a);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .5));

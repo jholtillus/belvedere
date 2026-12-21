@@ -127,20 +127,32 @@ const SNAPSHOT = `(() => {
   const desc = el => [el.tagName.toLowerCase(), el.id ? '#' + el.id : '', typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).slice(0, 4).join('.') : '',
     ['data-testid', 'data-test-id', 'data-uia', 'aria-label', 'role'].map(a => el.getAttribute(a) ? '[' + a + '="' + el.getAttribute(a).slice(0, 40) + '"]' : '').join('')].join('');
   const out = [];
-  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  // Every element and text node, inside shadow roots too (the players keep their controls there).
+  const nodes = [];
+  const walk = (root, inShadow) => {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n && nodes.length < 40000; n = w.nextNode()) { nodes.push([n, inShadow]); if (n.shadowRoot) walk(n.shadowRoot, true); }
+  };
+  walk(document.body || document.documentElement, false);
+  const up = n => n.parentElement || (n.parentNode && n.parentNode.host) || null;
   const RE = /\\bads?\\b|advert|sponsor|commercial|resume|break|\\d:[0-5]\\d/i;
-  for (let n = walker.nextNode(); n && out.length < 50; n = walker.nextNode()) {
-    const t = n.nodeValue.trim();
-    if (!t || t.length > 60 || !RE.test(t) || !n.parentElement || !vis(n.parentElement)) continue;
-    out.push('text "' + t + '" in ' + desc(n.parentElement) + ' < ' + (n.parentElement.parentElement ? desc(n.parentElement.parentElement) : ''));
+  for (const [n, sh] of nodes) {
+    if (out.length >= 50) break;
+    if (n.nodeType !== 3) continue;
+    const t = n.nodeValue.trim(), p = up(n);
+    if (!t || t.length > 60 || !RE.test(t) || !p || !vis(p)) continue;
+    out.push('text "' + t + '" in ' + desc(p) + ' < ' + (up(p) ? desc(up(p)) : '') + (sh ? ' (shadow)' : ''));
   }
   const NAME = /(^|[-_\\s])ads?([-_\\s]|$)|advert|sponsor/i;
   let named = 0;
-  for (const el of document.querySelectorAll('[class], [id], [data-testid], [data-test-id], [data-uia]')) {
+  for (const [el] of nodes) {
+    if (el.nodeType !== 1) continue;
     if (named >= 30) break;
     const names = [el.id, typeof el.className === 'string' ? el.className : '', el.getAttribute('data-testid'), el.getAttribute('data-test-id'), el.getAttribute('data-uia')].join(' ');
     if (NAME.test(names) && vis(el)) { named++; out.push('element ' + desc(el) + ' "' + (el.innerText || '').trim().slice(0, 60).replace(/\\s+/g, ' ') + '"'); }
   }
+  const frames = [...document.querySelectorAll('iframe')].map(f => { try { return new URL(f.src).host; } catch { return 'inline'; } }).filter(Boolean);
+  if (frames.length) out.push('frames: ' + [...new Set(frames)].join(', '));
   const v = [...document.querySelectorAll('video')].map(x => Math.round(x.currentTime) + '/' + Math.round(x.duration || 0) + (x.paused ? ' paused' : ''));
   return { url: location.origin + location.pathname, videos: v, lines: out };
 })()`;

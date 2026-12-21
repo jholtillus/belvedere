@@ -99,7 +99,9 @@ const FOCUS_SEARCH = `(() => {
 // inconsistently).
 const IN_PAGE = {
   prime: { script: PRIME, href: '^https://www\\.amazon\\.com/gp/video/detail/' },
-  netflix: { href: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:watch|title)/\\d+', rewrite: h => h.replace(/\/(?:watch|title)\/(\d+).*$/, '/watch/$1') }, // straight into playback
+  // Netflix: straight into playback; Back goes to the title's page (/title/…), not the player.
+  netflix: { href: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:watch|title)/\\d+', rewrite: h => h.replace(/\/(?:watch|title)\/(\d+).*$/, '/watch/$1'),
+    titlePage: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?title/\\d+', titleOf: h => h.replace(/\/(?:watch|title)\/(\d+).*$/, '/title/$1') },
   // HBO Max drops the search link's query when it asks "Who's watching?" first,
   // so, as with Disney+, the title is typed into its search after the profile.
   max: { href: '^https://play\\.hbomax\\.com/(?:movie|show|series|feature|standalone|mini-series|video)/[^/?#]+', type: true },
@@ -118,7 +120,8 @@ const SETTLE_MS = 3000;         // typed search: wait before taking the top resu
 // Runs a service's finder on its open search page and moves to the title's page
 // when one matches. Leaves the search page as it is otherwise, and stops once a
 // title's page is open (the user may have picked one first).
-function inPage(serviceId, wc, item) {
+// onTitle(url) is told the title's page once it is found, for the Back button.
+function inPage(serviceId, wc, item, onTitle = () => {}) {
   const cfg = IN_PAGE[serviceId];
   if (!cfg || !item || !item.title) return false;
   const title = String(item.title);
@@ -132,16 +135,21 @@ function inPage(serviceId, wc, item) {
   const started = Date.now();
   let typedAt = 0, searchOpenedAt = 0;
   let seenAt = 0, seenPath = null; // when results first showed, and on which page
-  let clickSeen = 0, clicks = 0, clickedAt = 0;
+  let clickSeen = 0, clicks = 0, clickedAt = 0, clickedPath = null;
+  let done = false; // the title's page is open: stop for good
+  const found = url => { done = true; onTitle(cfg.titleOf ? cfg.titleOf(url) : url); };
   const pathOf = u => { try { const x = new URL(u); return x.host + x.pathname; } catch { return u; } };
   const norm = s => String(s || '').trim().toLowerCase();
   const tick = async () => {
-    if (wc.isDestroyed()) return;
-    if (allowed.test(wc.getURL())) return; // already on a title's page
+    if (done || wc.isDestroyed()) return;
+    if (allowed.test(wc.getURL())) { found(wc.getURL()); return; } // already on a title's page
+    // A tile was clicked and the page moved on: that is the title's page.
+    if (clickedPath && pathOf(wc.getURL()) !== clickedPath) { found(wc.getURL()); return; }
     // Once results have shown, leaving that page means the user chose something else.
     if (!cfg.type && seenPath && pathOf(wc.getURL()) !== seenPath) return;
     const res = await wc.executeJavaScript(code, true).catch(() => null);
     if (res && res.href && allowed.test(res.href)) {
+      found(res.href);
       wc.loadURL(cfg.rewrite ? cfg.rewrite(res.href) : res.href);
       return;
     }
@@ -151,12 +159,12 @@ function inPage(serviceId, wc, item) {
     if (res && res.clickable) {
       if (!clickSeen) clickSeen = now;
       else if (now - clickSeen > 1000 && clicks < 2 && now - clickedAt > 3000) {
-        clicks++; clickedAt = now;
+        clicks++; clickedAt = now; clickedPath = pathOf(wc.getURL());
         await wc.executeJavaScript(clickCode, true).catch(() => null);
       }
     }
     if (cfg.type && res) {
-      if (typedAt && cfg.firstResult && res.first && allowed.test(res.first) && now - typedAt > SETTLE_MS) { wc.loadURL(res.first); return; }
+      if (typedAt && cfg.firstResult && res.first && allowed.test(res.first) && now - typedAt > SETTLE_MS) { found(res.first); wc.loadURL(res.first); return; }
       if (res.input && norm(res.value) !== norm(title)) {
         if (await wc.executeJavaScript(FOCUS_SEARCH, true).catch(() => false)) {
           wc.insertText(title); // real typing, which the site's own search reacts to
@@ -213,5 +221,7 @@ async function resolve(serviceId, ses, item) {
 // Services whose search page has no address of its own (Disney+ shows "page not
 // found" for /search?q=): open their home page and type the title instead.
 const typesSearch = id => Boolean(IN_PAGE[id] && IN_PAGE[id].type);
+// A service's title-page addresses, for the Back button.
+const titlePattern = id => (IN_PAGE[id] ? new RegExp(IN_PAGE[id].titlePage || IN_PAGE[id].href, 'i') : null);
 
-module.exports = { resolve, inPage, typesSearch, norm, sameTitle };
+module.exports = { resolve, inPage, typesSearch, titlePattern, norm, sameTitle };

@@ -28,7 +28,7 @@ const SERVICES = [
   { id: 'peacock', name: 'Peacock', color: '#F4C400', home: 'https://www.peacocktv.com/watch/home', login: 'https://www.peacocktv.com/signin', search: 'https://www.peacocktv.com/watch/search?q=', domain: 'peacocktv.com', authCookies: [], signedInUrl: /^https:\/\/www\.peacocktv\.com\/watch\//i, tmdbProviderIds: [386] },
   { id: 'paramount', name: 'Paramount+', color: '#0064FF', home: 'https://www.paramountplus.com/home/', login: 'https://www.paramountplus.com/account/signin/', search: 'https://www.paramountplus.com/search/?q=', domain: 'paramountplus.com', authCookies: [], signedInUrl: /^https:\/\/www\.paramountplus\.com\/(?:[a-z]{2}\/)?(?:home|browse|shows|movies|live-tv|search|account\/profiles)/i, tmdbProviderIds: [531] },
   { id: 'tubi', unmuteOnPlay: true, name: 'Tubi', color: '#7B2FF7', free: true, home: 'https://tubitv.com/home', login: 'https://tubitv.com/login', search: 'https://tubitv.com/search/', domain: 'tubitv.com', authCookies: [], tmdbProviderIds: [73] },
-  { id: 'pluto', name: 'Pluto TV', color: '#0E9F8E', free: true, home: 'https://pluto.tv/live-tv', login: 'https://pluto.tv/', search: 'https://pluto.tv/search?query=', domain: 'pluto.tv', authCookies: [], tmdbProviderIds: [300] },
+  { id: 'pluto', unmuteOnPlay: true, name: 'Pluto TV', color: '#0E9F8E', free: true, home: 'https://pluto.tv/live-tv', login: 'https://pluto.tv/', search: 'https://pluto.tv/search?query=', domain: 'pluto.tv', authCookies: [], tmdbProviderIds: [300] },
   { id: 'youtube', name: 'YouTube', color: '#FF0033', home: 'https://www.youtube.com/tv', login: 'https://accounts.google.com/ServiceLogin?service=youtube', search: 'https://www.youtube.com/results?search_query=', domain: 'youtube.com', authCookies: ['SAPISID', '__Secure-3PSID'], tmdbProviderIds: [192] }
 ];
 
@@ -191,9 +191,32 @@ function unmuteOnPlay(wc) {
   wc.on('did-navigate-in-page', run);
 }
 
+// Back from a title: to the title's page on the service, then out to Belvedere,
+// however many pages (profile choice, search, player) came in between.
+// Prime Video and Tubi keep their player on the title's page, so plain history suits them.
+const titlePages = new WeakMap(); // service page -> the title's page Belvedere opened
+const PLAIN_BACK = new Set(['prime', 'tubi']);
+const samePage = (a, b) => { try { const x = new URL(a), y = new URL(b); return x.host === y.host && x.pathname.replace(/\/$/, '') === y.pathname.replace(/\/$/, ''); } catch { return false; } };
+
 function goBack(win, closeNow) {
-  if (!closeNow && win.webContents.navigationHistory.canGoBack()) win.webContents.navigationHistory.goBack();
-  else win.close();
+  const wc = win.webContents, nav = wc.navigationHistory;
+  if (closeNow) return win.close();
+  const id = serviceIdOf(wc);
+  const known = titlePages.get(wc);
+  const pattern = deeplinks.titlePattern(id);
+  if (!id || PLAIN_BACK.has(id) || (!known && !pattern)) {
+    if (nav.canGoBack()) nav.goBack(); else win.close();
+    return;
+  }
+  const isTitle = u => Boolean(u) && ((known && samePage(u, known)) || Boolean(pattern && pattern.test(u)));
+  if (isTitle(wc.getURL())) return win.close();
+  // The most recent title's page in this window's history.
+  const entries = typeof nav.getAllEntries === 'function' ? nav.getAllEntries() : [];
+  for (let i = nav.getActiveIndex() - 1; i >= 0; i--) {
+    if (entries[i] && isTitle(entries[i].url)) { nav.goToIndex(i); return; }
+  }
+  if (known) { wc.loadURL(known); return; }   // e.g. Netflix, opened straight into its player
+  if (nav.canGoBack()) nav.goBack(); else win.close();
 }
 
 // Pages that mean "not signed in" on any service.
@@ -287,7 +310,9 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   const target = url || direct || (title && !viaHome ? svc.search + encodeURIComponent(title) : svc.home);
   playback = openWindow(id, target, { fullscreen: true, parent });
   const flusher = setInterval(() => flush(id), 60 * 1000); // services refresh their login while open
-  if (!url && !direct && item) deeplinks.inPage(id, playback.webContents, item); // on from the search to the title's page
+  const pwc = playback.webContents;
+  if (direct) titlePages.set(pwc, direct);
+  if (!url && !direct && item) deeplinks.inPage(id, pwc, item, page => titlePages.set(pwc, page)); // on from the search to the title's page
   if (svc.unmuteOnPlay) unmuteOnPlay(playback.webContents);
   // HBO Max sends a signed-out visitor from the app to its marketing site, which
   // refuses app addresses ("Access Denied"). Go to its sign-in page instead.
@@ -389,6 +414,6 @@ function flushAll() {
 module.exports = {
   FIREFOX_UA, googleSignInHeaders,
   flushAll,
-  initAds, SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, checkSignedIn, launch, registerPadBridge, addPadTarget,
+  initAds, goBack, rememberTitlePage: (wc, url) => titlePages.set(wc, url), SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, checkSignedIn, launch, registerPadBridge, addPadTarget,
   ALLOWED_PERMISSIONS, PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
 };

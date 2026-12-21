@@ -28,6 +28,20 @@ if (/^accounts\.(google|youtube)\.com$/.test(location.hostname)) {
   } catch { /* older Electron: the headers alone still apply */ }
 }
 
+// Players built from web components (Disney+, HBO Max) can hide their controls,
+// ad label included, in closed shadow roots. Keep every shadow root open so the
+// ad watcher below can read the label. Changes nothing the viewer sees.
+if (!/^accounts\.(google|youtube)\.com$/.test(location.hostname)) {
+  try {
+    contextBridge.executeInMainWorld({
+      func: () => {
+        const attach = Element.prototype.attachShadow;
+        Element.prototype.attachShadow = function (init) { return attach.call(this, { ...(init || {}), mode: 'open' }); };
+      }
+    });
+  } catch { /* older Electron */ }
+}
+
 // Standard mapping (Xbox layout).
 const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 const PRESS = {           // button -> action sent to the main process
@@ -122,6 +136,18 @@ const AD_WORD = /(?:^|[^A-Za-z])(Ad|ad|Ads|ADS|Advertisement|ADVERTISEMENT|Comme
 const AD_UPPER = /(?:^|[^A-Za-z])AD(?![A-Za-z])/;   // "AD" is also Audio Description: only with a countdown in the same text
 const STRONG = /\b(?:ads?|ad break)\s+\d+\s+(?:of|\/)\s+\d+\b|\b(?:video|show|program|programme|content|episode|movie)\s+will\s+(?:resume|start|begin|play)\b|\bad break\b|\bcommercial break\b/i;
 const NOT_AD = /audio desc|add to|download|adult/i;
+const LABEL_ONLY = /^(?:Ad|Ads|Advertisement|ADVERTISEMENT|Sponsored)(?:\s+\d+\s+(?:of|\/)\s+\d+)?$/; // a label alone, its countdown elsewhere
+
+// Every text node, inside open shadow roots too.
+function* texts(root, budget = { n: 30000 }) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n && budget.n-- > 0; n = walker.nextNode()) {
+    if (n.nodeType === 3) yield n;
+    else if (n.shadowRoot) yield* texts(n.shadowRoot, budget);
+  }
+}
+const parentOf = n => n.parentElement || (n.parentNode && n.parentNode.host) || null;
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 function seconds(text) {
   const times = [...String(text).matchAll(TIME)].map(m => Number(m[1]) * 60 + Number(m[2]));
@@ -148,7 +174,7 @@ function bigVideo() {
 // Short text near a node: the node's element, or a small parent around it.
 function around(el) {
   let best = el;
-  for (let p = el.parentElement, i = 0; p && i < 3; p = p.parentElement, i++) {
+  for (let p = parentOf(el), i = 0; p && i < 3; p = parentOf(p), i++) {
     const t = (p.innerText || '').trim();
     if (t.length > 70) break;
     best = p;
@@ -167,13 +193,16 @@ function detectAd() {
     const v = yt.querySelector('video');
     return { text: 'YouTube ad', remaining: left ?? (v && v.duration ? Math.round(v.duration - v.currentTime) : null) };
   }
-  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+  const area = video.getBoundingClientRect();
+  let label = null;
+  const clocks = []; // clocks shown on their own ("0:24"), for a label whose countdown is drawn apart from it
+  for (const n of texts(document.body || document.documentElement)) {
     const own = n.nodeValue.trim();
+    if (/^-?\d{1,2}:[0-5]\d$/.test(own) && clocks.length < 3) { const p = parentOf(n); if (p && visibleEl(p)) clocks.push(seconds(own.replace('-', ''))); continue; }
     if (!own || own.length > 50 || NOT_AD.test(own)) continue;
     const word = AD_WORD.test(own), upper = AD_UPPER.test(own), strong = STRONG.test(own);
     if (!word && !upper && !strong) continue;
-    const el = n.parentElement;
+    const el = parentOf(n);
     if (!el || el.closest('nav, header, select, [role=menu], [role=menubar]') || !visibleEl(el)) continue;
     if (/\s/.test(own) && document.title.includes(own)) continue; // the programme's own name ("Ad Astra")
     if (upper && !word && !strong && seconds(own) === null) continue;
@@ -181,13 +210,18 @@ function detectAd() {
     if (NOT_AD.test(text)) continue;
     const left = seconds(text);
     if (left !== null || strong) return { text: text.slice(0, 80), remaining: left };
+    // "Ad" on its own over the picture: an ad, with its countdown drawn elsewhere.
+    if (!label && LABEL_ONLY.test(own) && overlaps(el.getBoundingClientRect(), area)) label = { text: own, remaining: null };
   }
-  return null;
+  // The only clock on screen during an ad is its countdown; with more than one, the time is unknown.
+  if (label && clocks.length === 1 && clocks[0] <= 180) label.remaining = clocks[0];
+  return label;
 }
 
 let adOn = false, hits = 0, misses = 0, lastSent = '';
 function watchAds() {
-  const found = detectAd();
+  let found = null;
+  try { found = detectAd(); } catch { /* a page mid-change: try again next time */ }
   if (found) { hits++; misses = 0; } else { misses++; hits = 0; }
   // Two sightings in a row start the cover; about two seconds without one ends it.
   if (!adOn && hits >= 2) adOn = true;

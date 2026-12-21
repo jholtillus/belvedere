@@ -131,14 +131,20 @@ async function discover(filters = {}) {
   // checked against each show's US rating. Unrated shows are left out. A kids
   // profile keeps family and children's titles only. If a whole page drops out,
   // read on (up to two more pages) so it isn't empty.
+  // TMDB matches "on one of these services" and "offered this way (subscription,
+  // free, …)" separately, so a title rentable on YouTube but streaming on
+  // Paramount+ passes for YouTube. Each title is checked against its own offers:
+  // one of the chosen services, offered one of the chosen ways.
+  const kinds = (filters.monetization || []).map(m => MONETIZATION[m]).filter(Boolean);
   const keep = async list => {
     let out = list.map(r => normalize(r, type));
     if (filters.kidsOnly) out = out.filter(i => kidsFit(i, type));
+    if (providerIds.length) out = await offeredOn(out, providerIds, kinds.length ? kinds : ['flatrate', 'free', 'ads']);
     if (type === 'tv' && filters.certificationLte) out = await capTv(out, filters.certificationLte);
     return out;
   };
   let results = await keep(data.results || []);
-  for (let extra = 0; !results.length && extra < 2 && data.page < data.total_pages && (filters.kidsOnly || (type === 'tv' && filters.certificationLte)); extra++) {
+  for (let extra = 0; !results.length && extra < 2 && data.page < data.total_pages; extra++) {
     data = await fetchPage(data.page + 1);
     results = await keep(data.results || []);
   }
@@ -247,6 +253,25 @@ async function capTv(items, cap) {
   await Promise.all(Array.from({ length: 6 }, worker));
   return items.filter(i => { const r = tvRatings.get(i.tmdbId); const at = scale.indexOf(r); return at >= 0 && at <= max; })
     .map(i => ({ ...i, rating: i.rating || tvRatings.get(i.tmdbId) }));
+}
+
+// The items whose own offers in the region include one of providerIds in one of kinds.
+// A title whose offers can't be read is kept.
+async function offeredOn(items, providerIds, kinds) {
+  const { region } = cfg();
+  const ok = new Map();
+  const queue = [...items];
+  const worker = async () => {
+    for (let i = queue.shift(); i; i = queue.shift()) {
+      try {
+        const data = await tmdb(`/${i.type}/${i.tmdbId}/watch/providers`);
+        const wp = data.results?.[region] || {};
+        ok.set(i, kinds.some(k => (wp[k] || []).some(p => providerIds.includes(p.provider_id))));
+      } catch { ok.set(i, true); }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return items.filter(i => ok.get(i) !== false);
 }
 
 async function providers(items) {

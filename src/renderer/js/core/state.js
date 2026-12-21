@@ -100,7 +100,7 @@ export function isAllowed(item, profile = state.profile) {
 // Services usable by the current profile: signed in and not blocked.
 // When a title is on several services, the first of these is used (a disc on the
 // shelf comes before all of them). Services not listed follow in their usual order.
-export const SERVICE_PRIORITY = ['max', 'tubi', 'disney', 'netflix', 'pluto'];
+export const SERVICE_PRIORITY = ['youtube', 'max', 'tubi', 'disney', 'netflix', 'pluto'];
 const rank = id => { const i = SERVICE_PRIORITY.indexOf(id); return i === -1 ? SERVICE_PRIORITY.length : i; };
 
 // Services usable by the current profile, in priority order.

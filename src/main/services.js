@@ -31,7 +31,7 @@ const SERVICES = [
   { id: 'paramount', name: 'Paramount+', color: '#0064FF', home: 'https://www.paramountplus.com/home/', login: 'https://www.paramountplus.com/account/signin/', search: 'https://www.paramountplus.com/search/?q=', domain: 'paramountplus.com', authCookies: [], signedInUrl: /^https:\/\/www\.paramountplus\.com\/(?:[a-z]{2}\/)?(?:home|browse|shows|movies|live-tv|search|account\/profiles)/i, tmdbProviderIds: [531] },
   { id: 'tubi', unmuteOnPlay: true, name: 'Tubi', color: '#7B2FF7', free: true, home: 'https://tubitv.com/home', login: 'https://tubitv.com/login', search: 'https://tubitv.com/search/', domain: 'tubitv.com', authCookies: [], tmdbProviderIds: [73] },
   { id: 'pluto', unmuteOnPlay: true, name: 'Pluto TV', color: '#0E9F8E', free: true, home: 'https://pluto.tv/live-tv', login: 'https://pluto.tv/', search: 'https://pluto.tv/search?query=', domain: 'pluto.tv', authCookies: [], tmdbProviderIds: [300] },
-  { id: 'youtube', name: 'YouTube', color: '#FF0033', home: 'https://www.youtube.com/tv', login: 'https://accounts.google.com/ServiceLogin?service=youtube', search: 'https://www.youtube.com/results?search_query=', domain: 'youtube.com', authCookies: ['SAPISID', '__Secure-3PSID'], tmdbProviderIds: [192] }
+  { id: 'youtube', name: 'YouTube', color: '#FF0033', home: 'https://www.youtube.com/tv', login: 'https://accounts.google.com/ServiceLogin?service=youtube', search: 'https://www.youtube.com/results?search_query=', domain: 'youtube.com', authCookies: ['SAPISID', '__Secure-3PSID'], tmdbProviderIds: [192, 188, 235] } // YouTube (rent/buy, and free films), YouTube Premium, YouTube Free
 ];
 
 let keyHandler = null;   // set by main: maps a key to 'back' / 'home' using the user's remote map

@@ -207,7 +207,19 @@ function registerIpc() {
     if (item) history.add({ ...item, source: 'stream', service: id, tmdbId: it.tmdbId, poster: it.poster }, p);
     return services.launch(id, { query: typeof o.query === 'string' ? o.query : undefined, url: typeof o.url === 'string' && /^https:\/\//.test(o.url) ? o.url : undefined, item, skipRegionCheck: Boolean(o.skipRegionCheck) }, win);
   });
-  handle('ads:get', () => ({ enabled: require('./ads').enabled(), notes: require('fs').existsSync(require('./ads').notesFile()) }));
+  handle('ads:get', () => {
+    const s = store.get('streaming') || {};
+    return { enabled: require('./ads').enabled(), notes: require('fs').existsSync(require('./ads').notesFile()), music: s.adMusic !== false, volume: s.adMusicVolume ?? 0.45 };
+  });
+  handle('ads:setMusic', ({ music, volume } = {}) => {
+    requireAdmin();
+    store.update('streaming', s => ({ ...s,
+      ...(music === undefined ? {} : { adMusic: Boolean(music) }),
+      ...(volume === undefined ? {} : { adMusicVolume: Math.min(1, Math.max(0.05, Number(volume) || 0.45)) }) }));
+    const s = store.get('streaming');
+    return { music: s.adMusic !== false, volume: s.adMusicVolume ?? 0.45 };
+  });
+  handle('music:openFolder', () => require('./music').openFolder());
   handle('ads:set', on => { requireAdmin(); store.update('streaming', s => ({ ...s, adCover: Boolean(on) })); if (!on) require('./ads').finish(); return { enabled: Boolean(on) }; });
   handle('ads:openNotes', () => require('./ads').openNotes());
   handle('services:setAdReduction', (id, on) => { requireAdmin(); return services.setAdReduction(id, on); });

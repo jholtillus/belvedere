@@ -23,6 +23,14 @@ let serviceOf = () => null;
 let currentWindow = () => null;
 
 const enabled = () => (store.get('streaming') || {}).adCover !== false;
+// Music over ad breaks (music.js): on unless switched off; level 0–1 of the cover's own volume.
+const musicOn = () => (store.get('streaming') || {}).adMusic !== false;
+const musicLevel = () => { const v = Number((store.get('streaming') || {}).adMusicVolume); return Number.isFinite(v) ? Math.min(1, Math.max(0.05, v)) : 0.45; };
+function playNext() {
+  if (!cover || cover.isDestroyed() || !musicOn()) return;
+  const track = require('./music').pick();
+  if (track) cover.webContents.executeJavaScript(`playMusic(${JSON.stringify(track)}, ${musicLevel()})`).catch(() => {});
+}
 const notesFile = () => path.join(app.getPath('userData'), 'ad-notes.txt');
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -33,9 +41,51 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
   .time { font-size: 18vw; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
   .time.none { font-size: 6vw; font-weight: 400; }
   .sub { margin-top: 4vh; font-size: 1.5vw; color: #7d7568; }
+  /* The piece playing, scrolling along the bottom-left corner. */
+  .np { position: fixed; left: 4vw; bottom: 5vh; width: 36vw; opacity: 0; transition: opacity 1.2s ease; }
+  .np.on { opacity: 1; }
+  .np-head { font-size: .95vw; letter-spacing: .32em; text-transform: uppercase; color: #a99f8c; margin-bottom: 1vh; }
+  .np-head b { color: #e3b54a; font-weight: 400; margin-right: .6em; letter-spacing: 0; }
+  .np-lane { overflow: hidden; white-space: nowrap; border-top: 1px solid rgba(227,181,74,.35); padding-top: 1.1vh;
+    mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+  .np-text { display: inline-block; padding-left: 100%; font-family: Georgia, "Times New Roman", serif; font-size: 1.9vw; color: #f2eadb; animation: scroll linear infinite; }
+  .np-text i { color: #cfc6b4; }
+  .np-credit { margin-top: .8vh; font-size: .8vw; color: #6f685c; }
+  @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 </style></head><body><div class="box"><div class="label">Ad</div><div class="time none" id="t">Ad break</div>
 <div class="sub" id="s">Picture and sound return when it ends · any button to show it</div></div>
+<div class="np" id="np"><div class="np-head"><b>♪</b>Now playing</div><div class="np-lane"><span class="np-text" id="npt"></span></div><div class="np-credit" id="npc"></div></div>
+<audio id="a" preload="auto"></audio>
 <script>
+  // Ad-break music: fades in to the chosen level, fades out when the break ends.
+  const audio = document.getElementById('a');
+  let fade = null, level = 0.45;
+  window.needNext = false;
+  audio.addEventListener('ended', () => { window.needNext = true; });
+  audio.addEventListener('error', () => { window.needNext = true; });
+  const ramp = (to, ms, done) => {
+    clearInterval(fade);
+    const from = audio.volume, steps = Math.max(1, Math.round(ms / 50)); let i = 0;
+    fade = setInterval(() => { i++; audio.volume = Math.min(1, Math.max(0, from + (to - from) * (i / steps))); if (i >= steps) { clearInterval(fade); done && done(); } }, 50);
+  };
+  window.playMusic = (track, vol) => {
+    level = vol; window.needNext = false;
+    audio.src = track.url; audio.volume = 0;
+    audio.play().then(() => ramp(level, 2500)).catch(() => { window.needNext = true; });
+    const text = (track.composer ? track.composer + ' — ' : '') + track.piece;
+    const el = document.getElementById('npt');
+    el.textContent = '';
+    if (track.composer) { el.append(track.composer + ' — '); const i = document.createElement('i'); i.textContent = track.piece; el.append(i); } else el.textContent = track.piece;
+    el.style.animationDuration = Math.max(14, text.length * 0.42) + 's';
+    document.getElementById('npc').textContent = track.credit ? 'Recording: ' + track.credit : '';
+    document.getElementById('np').classList.add('on');
+  };
+  window.stopMusic = () => {
+    document.getElementById('np').classList.remove('on');
+    if (audio.paused) return;
+    ramp(0, 1800, () => { audio.pause(); audio.removeAttribute('src'); audio.load(); });
+  };
+  window.musicPlaying = () => !audio.paused;
   window.setTime = s => {
     const t = document.getElementById('t');
     if (s == null) { t.textContent = 'Ad break'; t.className = 'time none'; return; }
@@ -48,7 +98,7 @@ function makeCover() {
   cover = new BrowserWindow({
     show: false, frame: false, backgroundColor: '#000000', focusable: false, skipTaskbar: true,
     resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false }
   });
   cover.setAlwaysOnTop(true, 'screen-saver');
   cover.setVisibleOnAllWorkspaces(true);
@@ -66,7 +116,10 @@ function paint() {
 // Counts down between the page's reports, so the clock moves every second.
 let ticker = null;
 function tick() {
-  if (!active || active.dismissed) return;
+  if (!active) return;
+  // A piece that ended while the break goes on: the next one.
+  if (cover && !cover.isDestroyed()) cover.webContents.executeJavaScript('window.needNext').then(n => { if (n && active) playNext(); }).catch(() => {});
+  if (active.dismissed) return;
   if (Number.isFinite(active.remaining) && active.remaining > 0) { active.remaining -= 1; paint(); }
 }
 
@@ -81,6 +134,8 @@ function start(wc, report) {
   paint();
   cover.showInactive();
   cover.moveTop();
+  const startMusic = () => playNext();
+  if (cover.webContents.isLoading()) cover.webContents.once('did-finish-load', startMusic); else startMusic();
   clearInterval(ticker);
   ticker = setInterval(tick, 1000);
   note('automatic', wc, report);
@@ -95,7 +150,7 @@ function finish() {
   clearInterval(ticker); clearTimeout(active.limit);
   active = null;
   if (!wc.isDestroyed()) wc.setAudioMuted(quick.isMuted());
-  if (cover && !cover.isDestroyed()) cover.hide();
+  if (cover && !cover.isDestroyed()) { cover.webContents.executeJavaScript('stopMusic()').catch(() => {}); cover.hide(); } // the music fades out as the show returns
 }
 
 // Any button while covered: show the ad (sound stays off) until it ends.

@@ -47,7 +47,8 @@ const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, VIEW: 8, MENU: 9, UP: 12, DO
 const PRESS = {           // button -> action sent to the main process
   [BTN.UP]: 'up', [BTN.DOWN]: 'down', [BTN.LEFT]: 'left', [BTN.RIGHT]: 'right',
   [BTN.B]: 'back', [BTN.X]: 'playPause', [BTN.Y]: 'fullscreen',
-  [BTN.LB]: 'prevControl', [BTN.RB]: 'nextControl', [BTN.VIEW]: 'home', [BTN.MENU]: 'home'
+  // Menu (the Start button) is play / pause, the Space bar every service uses; View closes the service.
+  [BTN.LB]: 'prevControl', [BTN.RB]: 'nextControl', [BTN.VIEW]: 'home', [BTN.MENU]: 'playPause'
 };
 const REPEATS = new Set([BTN.UP, BTN.DOWN, BTN.LEFT, BTN.RIGHT, BTN.LB, BTN.RB]);
 const DEAD = 0.18;
@@ -171,8 +172,12 @@ const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bot
 // Text as read: no direction marks or odd spaces (Netflix wraps its numbers in them).
 const clean = s => String(s || '').replace(/[\u200e\u200f\u2066-\u2069\u202a-\u202e]/g, '').replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
 
+// "1 of 2" (and "1 di 2", …) counts ads in the break; it is not time. Read as
+// one text with the clock, "1 of 1:13" would otherwise be 1:13 instead of 0:13.
+const POD = /\b\d{1,2}\s*(?:of|di|von|de|sur|på|van)\s*\d(?=\d?\s*:|\D|$)\d?/gi;
+
 function seconds(text) {
-  text = clean(text);
+  text = clean(text).replace(POD, ' ');
   const times = [...String(text).matchAll(TIME)].map(m => Number(m[1]) * 60 + Number(m[2]));
   const bare = /(?:^|\s):([0-5]\d)(?!\d)/.exec(String(text)); // HBO Max writes 13 seconds as ":13"
   if (!times.length && bare) return Number(bare[1]);
@@ -229,7 +234,7 @@ function detectAd() {
     let remaining = null;
     const own = lab.matches(timeSel) ? [lab] : [...lab.querySelectorAll(timeSel)];
     for (const t of [...own, ...roots.flatMap(r => [...r.querySelectorAll(timeSel)])]) {
-      const s = seconds(clean(t.textContent));
+      const s = seconds(t.innerText || t.textContent); // innerText keeps the gap the player draws between "1 of 2" and the time
       if (s !== null) { remaining = s; break; }
     }
     return { text: clean(lab.innerText || lab.textContent).slice(0, 80), remaining };

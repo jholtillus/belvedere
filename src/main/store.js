@@ -42,7 +42,7 @@ const DEFAULTS = {
     device: null                 // 'remote' (Bluetooth remote) or 'xbox' (Xbox controller); chosen in setup
   },
   // Per-service ad reduction; on by default for the ad-supported services.
-  streaming: { adReduction: { tubi: true, pluto: true, youtube: true }, adCover: true },
+  streaming: { adReduction: { tubi: true, pluto: true, youtube: true }, adCover: true, adMusic: true, adMusicVolume: 0.45 },
   // Region connection (WireGuard config, e.g. a Surfshark server) and the services routed through it.
   tunnel: { mode: 'app', country: 'IT', configured: false, name: 'Italy', endpoint: null, services: [] },
   display: { startFullscreen: true, reduceMotion: false },

@@ -70,6 +70,7 @@ export function createMock() {
     },
     services: {
       adCover: () => wait({ enabled: mockAdCover, notes: false }), setAdCover: on => { mockAdCover = on; return wait({ enabled: on }); }, openAdNotes: () => wait(false),
+      setAdMusic: o => wait({ music: o.music ?? true, volume: o.volume ?? 0.45 }), openMusicFolder: () => wait(true),
       list: () => wait(SERVICES), configure: (id, p) => { Object.assign(svc(id), p, 'signedInOverride' in p ? { signedIn: p.signedInOverride } : {}); return wait(SERVICES); },
       signIn: id => { Object.assign(svc(id), { enabled: true }, svc(id).detection === 'manual' ? {} : { signedIn: true }); return wait(SERVICES, 400); },
       signOut: id => { svc(id).signedIn = false; return wait(SERVICES); },

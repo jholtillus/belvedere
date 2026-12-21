@@ -19,7 +19,8 @@ contextBridge.exposeInMainWorld('belvedere', {
     list: () => call('services:list'), configure: (id, p) => call('services:configure', id, p),
     signIn: (id, o) => call('services:signIn', id, o), signOut: id => call('services:signOut', id), markSignedIn: id => call('services:markSignedIn', id), launch: (id, o) => call('services:launch', id, o),
     setAdReduction: (id, on) => call('services:setAdReduction', id, on),
-    adCover: () => call('ads:get'), setAdCover: on => call('ads:set', on), openAdNotes: () => call('ads:openNotes')
+    adCover: () => call('ads:get'), setAdCover: on => call('ads:set', on), openAdNotes: () => call('ads:openNotes'),
+    setAdMusic: opts => call('ads:setMusic', opts), openMusicFolder: () => call('music:openFolder')
   },
   tunnel: {
     status: () => call('tunnel:status'), import: name => call('tunnel:import', name), remove: () => call('tunnel:remove'),

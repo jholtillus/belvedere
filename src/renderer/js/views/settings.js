@@ -213,7 +213,18 @@ async function streamingSection(body, repaint) {
     h('div.btn-row', btn('Show ad notes', { cls: 'ghost', icon: icon('folder'), onClick: async () => {
       const ok = await api.services.openAdNotes().catch(() => false);
       if (!ok) toast('No ad notes yet. Press Black screen during an ad to make one.');
-    } })));
+    } })),
+    h('div.section-label', { style: { marginTop: 'var(--s-6)', marginBottom: 'var(--s-3)' } }, 'Music during ad breaks'),
+    h('p', { style: { color: 'var(--text-3)', marginBottom: 'var(--s-3)' } }, 'A piece from the music folder plays at random while an ad is covered, fading in and out, with its name scrolling in the corner. Add mp3, m4a, ogg, flac or wav files to the folder for more.'),
+    h('div.chip-set', { 'data-nav-group': '' },
+      chip('Play music', cover.music !== false, async on => {
+        try { await api.services.setAdMusic({ music: on }); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
+      }),
+      ...[['Quiet', 0.3], ['Medium', 0.45], ['Louder', 0.6]].map(([name, v]) => chip(name, Math.abs((cover.volume ?? 0.45) - v) < 0.01, async () => {
+        try { await api.services.setAdMusic({ volume: v }); } catch (e) { toast(errMsg(e), { error: true }); }
+        repaint();
+      }))),
+    h('div.btn-row', btn('Open music folder', { cls: 'ghost', icon: icon('folder'), onClick: () => api.services.openMusicFolder().catch(() => false) })));
 
   const regionName = countryName(t.country);
   const serviceChips = h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, t.services.includes(s.id), async on => {

@@ -26,7 +26,7 @@ export const PAIR_XBOX = 'With the Xbox Wireless Adapter, press the adapter’s 
 
 const XBOX_APP = [['D-pad or left stick', 'Move'], ['A', 'Select'], ['B', 'Back'], ['X', 'Play / pause'], ['Y', 'Hide title'], ['RB', 'Save to My List'], ['Menu', 'Filters'], ['View', 'Home']];
 const XBOX_SERVICE = [['Left stick', 'Move the pointer'], ['A', 'Click (OK when the pointer is hidden)'], ['Right stick', 'Scroll'], ['D-pad', 'Arrow keys'],
-  ['LB / RB', 'Previous / next control'], ['X', 'Play / pause'], ['Y', 'Full screen'], ['B', 'Back; closes the service at its first page'], ['View or Menu', 'Close the service']];
+  ['LB / RB', 'Previous / next control'], ['X', 'Play / pause'], ['Y', 'Full screen'], ['B', 'Back to the title, then to Belvedere'], ['Menu (Start)', 'Play / pause'], ['View', 'Close the service']];
 
 const table = rows => h('div.button-table', rows.map(([b, a]) => h('div.button-row', h('kbd', b), h('span', a))));
 

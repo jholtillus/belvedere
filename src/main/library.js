@@ -129,14 +129,19 @@ function matureLocked(item) {
 function registerProtocol() {
   protocol.handle('media', async request => {
     const url = new URL(request.url);
-    const which = url.host; // item | poster | subs
+    const which = url.host; // item | poster | subs | music
     const id = url.pathname.replace(/^\/+/, '');
-    const item = store.get('library').items.find(i => i.id === id);
-    if (!item) return new Response('Not found', { status: 404 });
-    const file = which === 'poster' ? item.poster : which === 'subs' ? item.subtitles : item.path;
+    let file;
+    if (which === 'music') { // ad-break music (music.js)
+      file = require('./music').fileFor(id);
+    } else {
+      const item = store.get('library').items.find(i => i.id === id);
+      if (!item) return new Response('Not found', { status: 404 });
+      file = which === 'poster' ? item.poster : which === 'subs' ? item.subtitles : item.path;
+      // Mature titles stream only after the admin PIN was entered for them.
+      if (which === 'item' && matureLocked(item)) return new Response('PIN required', { status: 403 });
+    }
     if (!file) return new Response('Not found', { status: 404 });
-    // Mature titles stream only after the admin PIN was entered for them.
-    if (which === 'item' && matureLocked(item)) return new Response('PIN required', { status: 403 });
     const ext = path.extname(file).toLowerCase();
 
     if (which === 'subs') {
@@ -146,7 +151,7 @@ function registerProtocol() {
 
     const { size } = await fsp.stat(file);
     const range = request.headers.get('range');
-    const type = MIME[ext] || 'application/octet-stream';
+    const type = which === 'music' ? require('./music').mimeFor(file) : MIME[ext] || 'application/octet-stream';
     if (!range) {
       return new Response(fs.createReadStream(file), { headers: { 'Content-Type': type, 'Content-Length': String(size), 'Accept-Ranges': 'bytes', ...CORS } });
     }

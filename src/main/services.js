@@ -156,6 +156,8 @@ function openWindow(id, url, { fullscreen, parent }) {
     if (action === 'blackout' && !quick.isBlackout()) ads.noteManual();
     const quickAction = action === 'blackout' || action === 'mute' ? action : quick.isBlackout() ? 'lift' : null;
     if (quickAction && quick.handle(quickAction, win)) { event.preventDefault(); return; }
+    // A remote's or controller's Play / Pause key: the Space bar, which every service's player uses.
+    if (input.key === 'MediaPlayPause' || input.key === 'MediaPlay' || input.key === 'MediaPause') { event.preventDefault(); pressKey(win.webContents, KEYS.playPause); return; }
     // Backspace and printable keys belong to the site (search boxes, sign-in forms).
     if (input.key === 'Backspace' || input.key.length === 1) return;
     if (action === 'home') { event.preventDefault(); win.close(); }

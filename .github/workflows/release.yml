@@ -75,3 +75,7 @@ jobs:
           EVS_PYTHON: python
           REQUIRE_EVS: '1'
         run: npm run publish
+
+      - name: Check the released player's signature
+        if: steps.version.outputs.skip == 'false'
+        run: python -m castlabs_evs.vmp -n verify dist/win-unpacked/Belvedere.exe dist/win-unpacked/Belvedere.exe.sig

@@ -1,7 +1,7 @@
 {
   "name": "belvedere",
   "productName": "Belvedere",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Ten-foot home entertainment hub for Windows: streaming services, local media, parental controls and remote navigation.",
   "main": "src/main/main.js",
   "author": "Belvedere",
@@ -64,7 +64,7 @@
         "releaseType": "draft"
       }
     ],
-    "afterPack": "build/evs-sign.js",
+    "afterSign": "build/evs-sign.js",
     "extraResources": [
       {
         "from": "vendor/wireproxy",

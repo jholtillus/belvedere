@@ -1,10 +1,15 @@
-// electron-builder afterPack hook: VMP-signs the packaged Belvedere.exe with
-// castlabs EVS so Widevine services play at full quality. Uses the same method
-// as `npm run sign:dev` (the Windows `py` launcher first, then `python`, and the
-// exact executable rather than a search for it). Skips with a warning if EVS is
-// not installed, unless REQUIRE_EVS=1. (afterSign is skipped by electron-builder
-// when there is no Windows code-signing certificate. If one is added later,
-// castlabs requires VMP signing after code signing: move this hook to afterSign.)
+// electron-builder afterSign hook: VMP-signs the packaged Belvedere.exe with
+// castlabs EVS so Widevine services play (Disney+ refuses with Error 83 without
+// a valid signature, and others limit picture quality).
+//
+// It must be the LAST change to Belvedere.exe. electron-builder sets the icon,
+// version details and Electron fuses after afterPack, which breaks a signature
+// made there; afterSign runs after all of that (and after Authenticode signing,
+// as castlabs requires), with or without a code-signing certificate.
+//
+// Uses the Windows `py` launcher first, then `python`. Skips with a warning if
+// EVS is not installed, unless REQUIRE_EVS=1. After signing it verifies the
+// signature, so a broken one stops the release.
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
@@ -22,8 +27,10 @@ exports.default = async function evsSign(context) {
     const r = spawnSync(py, ['-m', 'castlabs_evs.vmp', ...quiet, 'sign', exe, `${exe}.sig`], { stdio: 'inherit' });
     if (r.error && r.error.code === 'ENOENT') continue; // not installed under this name
     if (r.status === 9009) continue;                     // the Microsoft Store placeholder for "python"
-    if (r.status === 0) return console.log(`  • EVS VMP signing complete (${path.basename(exe)}.sig)`);
-    return fail(`castlabs EVS exited with code ${r.status}.`);
+    if (r.status !== 0) return fail(`castlabs EVS exited with code ${r.status}.`);
+    const v = spawnSync(py, ['-m', 'castlabs_evs.vmp', ...quiet, 'verify', exe, `${exe}.sig`], { stdio: 'inherit' });
+    if (v.status !== 0) return fail('The new signature did not verify.');
+    return console.log(`  • EVS VMP signing complete and verified (${path.basename(exe)}.sig)`);
   }
   return fail('Python with castlabs-evs was not found.');
 };

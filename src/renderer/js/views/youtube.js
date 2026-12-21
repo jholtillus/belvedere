@@ -29,15 +29,20 @@ function thumb(v) {
   img.addEventListener('error', () => img.replaceWith(h('div.card-placeholder', h('span', '▶'))), { once: true });
   art.append(img);
   if (v.published && Date.now() - v.published < NEW_MS) art.append(h('span.card-new', 'New'));
-  if (v.short) art.append(h('span.card-kind', 'Short'));
   if (inWatchlist(v)) art.append(listedMark());
   return art;
+}
+
+export function length(sec) {
+  if (!Number.isFinite(sec) || sec <= 0) return '';
+  const h_ = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+  return h_ ? `${h_}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
 }
 
 const play = v => openService('youtube', { url: v.url });
 
 export function videoCard(v, { channel = true } = {}) {
-  const sub = [channel ? v.channelName : null, age(v.published)].filter(Boolean).join(' · ');
+  const sub = [length(v.duration), channel ? v.channelName : null, age(v.published)].filter(Boolean).join(' · ');
   const el = h('button.card.card-video', { 'data-nav': '', type: 'button', 'aria-label': `${v.title}${v.channelName ? `, ${v.channelName}` : ''}`, on: { click: () => play(v) } },
     thumb(v),
     h('div.card-meta',
@@ -59,7 +64,7 @@ function laterRow() {
 }
 
 function channelRow({ channel, videos, error }) {
-  const list = videos.filter(v => !isHidden(v));
+  const list = videos.filter(v => !isHidden(v) && !v.short);
   const fresh = list.filter(v => v.isNew).length;
   const head = [
     channel.avatar ? h('img.yt-avatar', { src: channel.avatar, alt: '' }) : h('span.yt-avatar'),

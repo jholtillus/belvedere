@@ -78,6 +78,10 @@ const upTo = (cap, type) => {
   return i < 0 ? null : scale.slice(0, i + 1).join('|');
 };
 
+// Discover's pages (see discover): the titles that passed each query's checks so far.
+const PAGE_SIZE = 20, MAX_READS = 10, BUFFER_TTL = 30 * 60 * 1000;
+const buffers = new Map();
+
 const MONETIZATION = { subscription: 'flatrate', free: 'free', ads: 'ads', rent: 'rent', buy: 'buy' };
 
 // filters: { type, services[], genres[], yearFrom, yearTo, minScore, maxRuntime, monetization[], sort, certificationLte, kidsOnly, page }
@@ -126,7 +130,6 @@ async function discover(filters = {}) {
     const d = await tmdb(`/discover/${type}`, { ...params, page: random ? order[n - 1] : n });
     return random ? { ...d, page: n, total_pages: order.length, results: shuffle(d.results || [], seed * 31 + n) } : d;
   };
-  let data = await fetchPage(params.page);
   // TMDB's rating filter is dependable for movies only, so a TV cap is also
   // checked against each show's US rating. Unrated shows are left out. A kids
   // profile keeps family and children's titles only. If a whole page drops out,
@@ -143,12 +146,30 @@ async function discover(filters = {}) {
     if (type === 'tv' && filters.certificationLte) out = await capTv(out, filters.certificationLte);
     return out;
   };
-  let results = await keep(data.results || []);
-  for (let extra = 0; !results.length && extra < 2 && data.page < data.total_pages; extra++) {
-    data = await fetchPage(data.page + 1);
-    results = await keep(data.results || []);
+  // Pages of a fixed size: the checks above leave out a different number of
+  // titles from each of TMDB's pages, so the titles that pass are gathered, in
+  // order, into one list per query, and each page of Discover is the next 20 of
+  // them. Load more always adds 20 (fewer only at the very end).
+  const n = Math.max(1, Number(filters.page) || 1);
+  const key = JSON.stringify({ ...filters, page: null, type, region });
+  let buf = buffers.get(key);
+  if (!buf || n === 1 || Date.now() - buf.at > BUFFER_TTL) buf = { items: [], ids: new Set(), next: 1, total: Infinity, fetched: 0, done: false, at: Date.now() };
+  buffers.delete(key); buffers.set(key, buf); // most recent last
+  while (buffers.size > 24) buffers.delete(buffers.keys().next().value);
+  for (let reads = 0; buf.items.length < n * PAGE_SIZE && !buf.done && reads < MAX_READS; reads++) {
+    const data = await fetchPage(buf.next);
+    buf.total = Math.max(1, Math.min(data.total_pages || 1, 500));
+    for (const item of await keep(data.results || [])) if (!buf.ids.has(item.id)) { buf.ids.add(item.id); buf.items.push(item); }
+    buf.fetched++; buf.next++;
+    if (buf.next > buf.total || !(data.results || []).length) buf.done = true;
   }
-  return { page: data.page, totalPages: data.total_pages, results };
+  buf.at = Date.now();
+  const results = buf.items.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE);
+  // How many pages there are likely to be, from the share of titles kept so far.
+  const estimate = buf.done ? Math.ceil(buf.items.length / PAGE_SIZE)
+    : Math.ceil((buf.items.length / Math.max(1, buf.fetched)) * buf.total / PAGE_SIZE);
+  const more = !buf.done || buf.items.length > n * PAGE_SIZE;
+  return { page: n, totalPages: more ? Math.max(n + 1, estimate) : n, results };
 }
 
 async function trending(type = 'all') {

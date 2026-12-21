@@ -200,7 +200,7 @@ export function createMock() {
       let later = [];
       const vids = c => Array.from({ length: 9 }, (_, i) => ({ id: `yt-${c.id.slice(2, 8)}${String(i).padStart(5, '0')}`, source: 'youtube', videoId: `${c.id.slice(2, 8)}${String(i).padStart(5, '0')}`,
         title: `${c.name}: episode ${20 - i} — a longer video title to see how two lines wrap`, channelId: c.id, channelName: c.name,
-        published: now - (i * 9 + 1) * D, thumb: '', url: 'https://www.youtube.com/watch?v=x', isNew: i * 9 + 1 <= 30 }));
+        published: now - (i * 9 + 1) * D, duration: 300 + i * 437, thumb: '', url: 'https://www.youtube.com/watch?v=x', isNew: i * 9 + 1 <= 30 }));
       return {
         channels: () => wait(channels), add: link => /youtube\.com|^@/.test(link) ? wait(channels = [...channels, { id: 'UCcccccccccccccccccccccc', name: 'New Channel', handle: link, avatar: null, kids: false }]) : Promise.reject(Object.assign(new Error('YT_LINK_BAD'), { code: 'YT_LINK_BAD' })),
         remove: id => wait(channels = channels.filter(c => c.id !== id)), setKids: (id, on) => wait(channels = channels.map(c => c.id === id ? { ...c, kids: on } : c)),

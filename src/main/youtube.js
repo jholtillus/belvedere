@@ -83,7 +83,7 @@ function move(id, by) {
 const video = (ch, v) => ({
   id: `yt-${v.videoId}`, source: 'youtube', videoId: v.videoId, title: v.title,
   channelId: ch.id, channelName: ch.name, published: v.published || null,
-  views: v.views ?? null, short: Boolean(v.short),
+  views: v.views ?? null, short: Boolean(v.short), duration: v.duration ?? null,
   thumb: `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
   url: `https://www.youtube.com/watch?v=${v.videoId}`
 });
@@ -114,21 +114,26 @@ function ago(text, now = Date.now()) {
   const unit = { second: 1e3, minute: 6e4, hour: 36e5, day: 864e5, week: 6048e5, month: 2592e6, year: 31536e6 }[m[2].toLowerCase()];
   return now - Number(m[1]) * unit;
 }
+// "12:34" or "1:02:03" -> seconds.
+const clock = t => { const p = String(t || '').split(':').map(Number); return p.length > 1 && p.every(Number.isFinite) ? p.reduce((a, n) => a * 60 + n, 0) : null; };
+
+// The channel's Videos page: long-form uploads only (Shorts are on their own
+// tab), each with its length; dates are relative ("3 days ago").
 function parseVideosPage(html) {
   const out = [], seen = new Set();
-  // Older layout: videoRenderer; newer: lockupViewModel.
-  for (const m of html.matchAll(/"videoRenderer":\{"videoId":"([\w-]{11})"([\s\S]{0,4000}?)"navigationEndpoint"/g)) {
-    if (seen.has(m[1])) continue; seen.add(m[1]);
-    const title = (/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/.exec(m[2]) || [])[1];
-    const when = (/"publishedTimeText":\{"simpleText":"([^"]*)"/.exec(m[2]) || [])[1];
-    out.push({ videoId: m[1], title: unjson(title || ''), published: ago(when) });
-  }
-  if (!out.length) for (const m of html.matchAll(/"lockupViewModel":\{"contentImage"[\s\S]{0,6000}?"contentId":"([\w-]{11})"/g)) {
-    if (seen.has(m[1])) continue; seen.add(m[1]);
-    const rest = html.slice(m.index, m.index + 9000);
-    const title = (/"title":\{"content":"((?:[^"\\]|\\.)*)"/.exec(rest) || [])[1];
-    const when = (/"text":\{"content":"([^"]*ago)"/.exec(rest) || [])[1];
-    out.push({ videoId: m[1], title: unjson(title || ''), published: ago(when) });
+  const chunks = String(html).split(/"(?:videoRenderer|gridVideoRenderer|lockupViewModel)":\{/).slice(1);
+  for (const c of chunks) {
+    const part = c.slice(0, 12000);
+    const id = (/^"videoId":"([\w-]{11})"/.exec(part) || /"contentId":"([\w-]{11})"/.exec(part) || [])[1];
+    if (!id || seen.has(id)) continue;
+    if (/"contentType":"LOCKUP_CONTENT_TYPE_(?!VIDEO)/.test(part.slice(0, 3000))) continue; // playlists, channels
+    const title = (/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/.exec(part) || /"title":\{"content":"((?:[^"\\]|\\.)*)"/.exec(part) || /"title":\{[^{}]*?"simpleText":"((?:[^"\\]|\\.)*)"/.exec(part) || [])[1];
+    if (!title) continue;
+    seen.add(id);
+    const when = (/"publishedTimeText":\{"simpleText":"([^"]*)"/.exec(part) || /"(?:text|content)":"([^"]*\bago)"/.exec(part) || [])[1];
+    const length = (/"lengthText":\{[\s\S]{0,600}?"simpleText":"(\d{1,2}(?::\d{2}){1,2})"/.exec(part) || /"thumbnailBadgeViewModel":\{[^{}]*?"text":"(\d{1,2}(?::\d{2}){1,2})"/.exec(part) || /"text":"(\d{1,2}(?::\d{2}){1,2})"/.exec(part) || [])[1];
+    const live = /"(?:UPCOMING|LIVE)"|BADGE_STYLE_TYPE_LIVE_NOW/.test(part.slice(0, 6000));
+    out.push({ videoId: id, title: unjson(title), published: ago(when), duration: clock(length), live });
   }
   return out;
 }
@@ -137,10 +142,24 @@ const cache = new Map(); // channel id -> { at, videos }
 async function videosOf(ch) {
   const hit = cache.get(ch.id);
   if (hit && Date.now() - hit.at < FEED_TTL) return hit.videos;
-  let raw = [];
-  try { raw = parseFeed(await get(`https://www.youtube.com/feeds/videos.xml?channel_id=${ch.id}`)); } catch { /* feed down: the Videos page */ }
-  if (!raw.length) raw = parseVideosPage(await get(`https://www.youtube.com/channel/${ch.id}/videos`).catch(() => ''));
-  const videos = raw.map(v => video(ch, v)).sort((a, b) => (b.published || 0) - (a.published || 0));
+  // The feed has exact dates; the Videos page has lengths, leaves Shorts out and
+  // reaches further back. Together: long-form videos only, each with its length.
+  const [feed, page] = await Promise.all([
+    get(`https://www.youtube.com/feeds/videos.xml?channel_id=${ch.id}`).then(parseFeed).catch(() => []),
+    get(`https://www.youtube.com/channel/${ch.id}/videos`).then(parseVideosPage).catch(() => [])
+  ]);
+  const fromPage = new Map(page.map(v => [v.videoId, v]));
+  const merged = [];
+  for (const v of feed) {
+    if (v.short) continue;
+    const p = fromPage.get(v.videoId);
+    // With the Videos page read, a feed entry missing from it is a Short (or a stream).
+    if (page.length >= 5 && !p && v.published && v.published > Math.min(...page.map(x => x.published || Infinity))) continue;
+    merged.push({ ...v, duration: p ? p.duration : null });
+    fromPage.delete(v.videoId);
+  }
+  for (const p of fromPage.values()) if (!p.live && p.duration !== 0) merged.push(p);
+  const videos = merged.map(v => video(ch, v)).sort((a, b) => (b.published || 0) - (a.published || 0));
   if (videos.length) cache.set(ch.id, { at: Date.now(), videos });
   else if (hit) return hit.videos; // offline: the last list
   return videos;
@@ -161,7 +180,7 @@ async function feeds(profile, { refresh = false } = {}) {
 }
 
 // ---------- Watch later (per profile, apart from My List) ----------
-const KEEP = ['id', 'source', 'videoId', 'title', 'channelId', 'channelName', 'published', 'thumb', 'url', 'short'];
+const KEEP = ['id', 'source', 'videoId', 'title', 'channelId', 'channelName', 'published', 'thumb', 'url', 'short', 'duration'];
 function later(pid) { return ((store.get('youtubeLater') || {})[pid]) || []; }
 function toggleLater(pid, item) {
   if (!pid) throw new Error('NO_PROFILE');
@@ -175,4 +194,4 @@ function toggleLater(pid, item) {
   return later(pid);
 }
 
-module.exports = { channelUrl, lookup, list, add, remove, setKids, move, feeds, later, toggleLater, parseFeed, parseVideosPage, ago };
+module.exports = { clock, channelUrl, lookup, list, add, remove, setKids, move, feeds, later, toggleLater, parseFeed, parseVideosPage, ago };

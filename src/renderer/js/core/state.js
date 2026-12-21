@@ -98,9 +98,16 @@ export function isAllowed(item, profile = state.profile) {
 }
 
 // Services usable by the current profile: signed in and not blocked.
+// When a title is on several services, the first of these is used (a disc on the
+// shelf comes before all of them). Services not listed follow in their usual order.
+export const SERVICE_PRIORITY = ['max', 'tubi', 'disney', 'netflix', 'pluto'];
+const rank = id => { const i = SERVICE_PRIORITY.indexOf(id); return i === -1 ? SERVICE_PRIORITY.length : i; };
+
+// Services usable by the current profile, in priority order.
 export function activeServices() {
   const blocked = state.profile?.blockedServices || [];
-  return state.services.filter(s => s.signedIn && !blocked.includes(s.id));
+  return state.services.filter(s => s.signedIn && !blocked.includes(s.id))
+    .map((s, i) => ({ s, i })).sort((a, b) => rank(a.s.id) - rank(b.s.id) || a.i - b.i).map(x => x.s);
 }
 
 export function serviceById(id) { return state.services.find(s => s.id === id); }

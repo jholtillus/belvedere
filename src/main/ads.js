@@ -77,7 +77,7 @@ function start(wc, report) {
   wc.setAudioMuted(true);
   if (!cover) makeCover();
   const display = screen.getDisplayMatching(win.getBounds());
-  cover.setBounds(display.bounds);
+  cover.setBounds(quick.overscan(display.bounds));
   paint();
   cover.showInactive();
   cover.moveTop();
@@ -124,6 +124,31 @@ function update(wc, report) {
     start(wc, report);
   } else if (active && active.wc === wc) finish();
 }
+
+// ---------- Full screen for players that start inside the page ----------
+const AUTO_FULLSCREEN = new Set(['disney', 'pluto']);
+// The player's own full-screen button if there is one (in shadow roots too), else
+// the player itself: the largest box around the video that is still about its size.
+const FULLSCREEN = `(() => {
+  if (document.fullscreenElement) return 'already';
+  const all = [];
+  const walk = root => { for (const el of root.querySelectorAll('*')) { all.push(el); if (el.shadowRoot) walk(el.shadowRoot); } };
+  walk(document);
+  const name = el => [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('data-testid'), typeof el.className === 'string' ? el.className : ''].join(' ');
+  const button = all.find(el => el.matches('button, [role=button]') && /full ?-?screen|schermo intero|plein [eé]cran|pantalla completa|vollbild/i.test(name(el)) && !/exit|esci|quitter|salir|beenden/i.test(name(el)));
+  if (button) { button.click(); return 'button'; }
+  const area = el => { const r = el.getBoundingClientRect(); return r.width * r.height; };
+  const video = [...document.querySelectorAll('video')].sort((a, b) => area(b) - area(a))[0];
+  if (!video) return 'none';
+  let el = video;
+  while (el.parentElement && el.parentElement !== document.body) {
+    const r = el.parentElement.getBoundingClientRect();
+    if (r.width > innerWidth + 2 || r.height > innerHeight + 2) break;
+    el = el.parentElement;
+  }
+  el.requestFullscreen().catch(() => {});
+  return 'element';
+})()`;
 
 // ---------- Ad notes ----------
 const SNAPSHOT = `(() => {
@@ -188,7 +213,11 @@ function noteManual() {
 function init({ isServiceWc, serviceIdOf, playbackWindow }) {
   isService = isServiceWc; serviceOf = serviceIdOf; currentWindow = playbackWindow;
   ipcMain.on('ad:state', (event, report) => { if (isService(event.sender)) update(event.sender, report); });
-  ipcMain.handle('ad:config', event => ({ enabled: isService(event.sender) && enabled() }));
+  ipcMain.handle('ad:config', event => ({ enabled: isService(event.sender) && enabled(), autoFullscreen: AUTO_FULLSCREEN.has(serviceOf(event.sender)) }));
+  ipcMain.on('svc:fullscreen', event => {
+    if (!isService(event.sender) || !AUTO_FULLSCREEN.has(serviceOf(event.sender))) return;
+    event.sender.executeJavaScript(FULLSCREEN, true).catch(() => {}); // as a user gesture, which full screen needs
+  });
   app.on('web-contents-created', (_e, wc) => wc.once('destroyed', () => { if (active && active.wc === wc) finish(); }));
 }
 

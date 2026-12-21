@@ -9,6 +9,7 @@ const adblock = require('./adblock');
 const tunnel = require('./tunnel');
 const deeplinks = require('./deeplinks');
 const ads = require('./ads');
+const loader = require('./loader');
 const quick = require('./quick');
 const fs = require('fs');
 
@@ -324,8 +325,14 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   playback = openWindow(id, target, { fullscreen: true, parent });
   const flusher = setInterval(() => flush(id), 60 * 1000); // services refresh their login while open
   const pwc = playback.webContents;
-  if (direct) titlePages.set(pwc, direct);
-  if (!url && !direct && item) deeplinks.inPage(id, pwc, item, page => titlePages.set(pwc, page)); // on from the search to the title's page
+  // Opening a title: a loading screen covers the trip through the service's pages.
+  const loading = item && !url ? loader.cover(playback, { title: item.title, service: svc.name, color: svc.color }) : null;
+  if (direct) {
+    titlePages.set(pwc, direct);
+    if (loading) pwc.once('did-finish-load', () => loading.arrived());
+  }
+  const finding = !url && !direct && item && deeplinks.inPage(id, pwc, item, page => { titlePages.set(pwc, page); if (loading) loading.arrived(); }); // on from the search to the title's page
+  if (loading && !direct && !finding) pwc.once('did-finish-load', () => loading.arrived()); // no finder for this service: its search page is the end
   if (svc.unmuteOnPlay) unmuteOnPlay(playback.webContents);
   // HBO Max sends a signed-out visitor from the app to its marketing site, which
   // refuses app addresses ("Access Denied"). Go to its sign-in page instead.

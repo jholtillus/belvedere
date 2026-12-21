@@ -97,7 +97,7 @@ export async function render(el) {
       const it = byId.get(e.itemId);
       item = it && it.type === 'tv' ? (libraryEntries().find(x => x.episodes && x.episodes.some(ep => ep.id === it.id)) || it) : it;
     } else if (e.tmdbId) {
-      item = { id: `${e.type}-${e.tmdbId}`, source: 'stream', type: e.type, tmdbId: e.tmdbId, title: e.title, year: e.year, poster: e.poster, service: e.service };
+      item = { id: `${e.type}-${e.tmdbId}`, source: 'stream', type: e.type, tmdbId: e.tmdbId, title: e.title, year: e.year, poster: e.poster, service: e.service, serviceFixed: Boolean(e.service) };
     }
     if (!item || seen.has(item.id)) continue;
     seen.add(item.id);

@@ -37,6 +37,11 @@ function makeCover() {
   cover.on('closed', () => { cover = null; blackout = false; });
 }
 
+// A little larger than the screen on every side: Windows can leave a thin edge
+// uncovered (display scaling rounds the window's size, and a frameless window
+// keeps an invisible border), and the picture showed through it.
+const overscan = b => ({ x: b.x - 12, y: b.y - 12, width: b.width + 24, height: b.height + 24 });
+
 // Call once the app is ready so the first press is instant.
 function prepare() { if (!cover) makeCover(); }
 
@@ -45,7 +50,7 @@ function setBlackout(on, win) {
   if (on === blackout) return state();
   if (!cover) makeCover();
   if (on) {
-    cover.setBounds(displayFor(win).bounds);
+    cover.setBounds(overscan(displayFor(win).bounds));
     cover.showInactive();
     cover.moveTop();
   } else {
@@ -95,4 +100,4 @@ function handle(action, win) {
   return false;
 }
 
-module.exports = { setLearning: on => { learning = Boolean(on); }, isLearning: () => learning, init, prepare, setBlackout, setMuted, handle, state, isBlackout: () => blackout, isMuted: () => muted, badge };
+module.exports = { overscan, setLearning: on => { learning = Boolean(on); }, isLearning: () => learning, init, prepare, setBlackout, setMuted, handle, state, isBlackout: () => blackout, isMuted: () => muted, badge };

@@ -168,7 +168,11 @@ function* texts(root, budget = { n: 30000 }) {
 const parentOf = n => n.parentElement || (n.parentNode && n.parentNode.host) || null;
 const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
+// Text as read: no direction marks or odd spaces (Netflix wraps its numbers in them).
+const clean = s => String(s || '').replace(/[\u200e\u200f\u2066-\u2069\u202a-\u202e]/g, '').replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
+
 function seconds(text) {
+  text = clean(text);
   const times = [...String(text).matchAll(TIME)].map(m => Number(m[1]) * 60 + Number(m[2]));
   const bare = /(?:^|\s):([0-5]\d)(?!\d)/.exec(String(text)); // HBO Max writes 13 seconds as ":13"
   if (!times.length && bare) return Number(bare[1]);
@@ -216,10 +220,19 @@ function detectAd() {
   }
   const roots = allRoots();
   for (const [labelSel, timeSel] of KNOWN_ADS) {
-    const lab = deepQuery(labelSel, roots);
+    // A label that is showing, or failing that one whose own timer holds a time.
+    const lab = deepQuery(labelSel, roots) || roots.flatMap(r => [...r.querySelectorAll(labelSel)])
+      .find(l => [...(l.matches(timeSel) ? [l] : l.querySelectorAll(timeSel))].some(t => seconds(t.textContent) !== null));
     if (!lab) continue;
-    const time = (lab.matches(timeSel) ? lab : lab.querySelector(timeSel)) || deepQuery(timeSel, roots);
-    return { text: (lab.innerText || lab.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80), remaining: time ? seconds(time.textContent) : null };
+    // The time: any copy of the timer that holds a readable time, showing or not
+    // (the player may fade its ad label while the time is still being kept).
+    let remaining = null;
+    const own = lab.matches(timeSel) ? [lab] : [...lab.querySelectorAll(timeSel)];
+    for (const t of [...own, ...roots.flatMap(r => [...r.querySelectorAll(timeSel)])]) {
+      const s = seconds(clean(t.textContent));
+      if (s !== null) { remaining = s; break; }
+    }
+    return { text: clean(lab.innerText || lab.textContent).slice(0, 80), remaining };
   }
   const area = video.getBoundingClientRect();
   let label = null;
@@ -264,4 +277,38 @@ ipcRenderer.invoke('ad:config').then(cfg => {
   if (!cfg || !cfg.enabled) return;
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', () => setTimeout(watchAds, 1500), { once: true });
   else setTimeout(watchAds, 1500);
+}).catch(() => {});
+
+// ---- Playback: full screen and the mouse pointer ----
+// Some players (Disney+, Pluto TV) start inside the page rather than full screen,
+// so their controls and the pointer stay on the picture. When a large video starts
+// playing, Belvedere asks once per video for the player's own full screen. On every
+// service the pointer hides after three seconds without mouse movement while a video
+// plays.
+let lastMove = Date.now();
+window.addEventListener('mousemove', () => { lastMove = Date.now(); }, true);
+const fsAsked = new Set();
+function watchPlayback(autoFullscreen) {
+  try {
+    const v = bigVideo();
+    const playing = Boolean(v && !v.paused && !v.ended);
+    let style = document.getElementById('__belvedere_nocursor');
+    const hide = playing && Date.now() - lastMove > 3000;
+    if (hide && !style && document.documentElement) {
+      style = document.createElement('style');
+      style.id = '__belvedere_nocursor';
+      style.textContent = '*, *::before, *::after { cursor: none !important; }';
+      document.documentElement.appendChild(style);
+    } else if (!hide && style) style.remove();
+    const key = v && (v.currentSrc || v.src || location.pathname);
+    if (autoFullscreen && playing && !document.fullscreenElement && key && !fsAsked.has(key) && v.currentTime > 0.5) {
+      fsAsked.add(key); // once per video: leaving full screen yourself is respected
+      ipcRenderer.send('svc:fullscreen');
+    }
+  } catch { /* try again next time */ }
+  setTimeout(() => watchPlayback(autoFullscreen), 1000);
+}
+ipcRenderer.invoke('ad:config').then(cfg => {
+  const go = () => setTimeout(() => watchPlayback(Boolean(cfg && cfg.autoFullscreen)), 1500);
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', go, { once: true }); else go();
 }).catch(() => {});

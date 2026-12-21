@@ -1,6 +1,6 @@
 import { h, hueFor } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { isAllowed, progressFor, serviceById, onShelf } from '../core/state.js';
+import { isAllowed, progressFor, serviceById, onShelf, inWatchlist } from '../core/state.js';
 
 function placeholder(item) {
   const hue = hueFor(item.title);
@@ -33,6 +33,17 @@ export function sourceLabel(item) {
   return s ? { name: s.name, color: s.color } : { name: item.type === 'tv' ? 'Series' : 'Movie', color: 'var(--text-3)' };
 }
 
+// A small gold banner on titles that are on My List.
+export const listedMark = () => h('span.card-listed', { title: 'On My List', 'aria-hidden': 'true' });
+export function markListed(item, on) {
+  for (const c of document.querySelectorAll('.card')) {
+    if (items.get(c)?.id !== item.id) continue;
+    const art = c.querySelector('.card-art'), mark = art && art.querySelector('.card-listed');
+    if (on && art && !mark) art.append(listedMark());
+    if (!on && mark) mark.remove();
+  }
+}
+
 // The title behind each card, for the Hide title button.
 const items = new WeakMap();
 export function cardItem(el) { const c = el && el.closest && el.closest('.card'); return c ? items.get(c) || null : null; }
@@ -44,6 +55,7 @@ export function card(item, { onSelect, sub } = {}) {
   if (prog && prog.watched) art.append(h('span.card-watched', { title: 'Watched' }, icon('check')));
   else if (prog && prog.duration) art.append(h('div.card-progress', h('span', { style: { width: `${Math.min(100, (prog.position / prog.duration) * 100)}%` } })));
   if (!allowed) art.append(h('div.card-lock', icon('lock')));
+  if (inWatchlist(item)) art.append(listedMark());
   const src = sourceLabel(item);
   const subline = sub || item.sub || [item.year || item.meta?.year, item.type === 'tv' && item.season ? `S${item.season} · E${item.episode}` : null].filter(Boolean).join(' · ');
   const el = h('button.card', { 'data-nav': '', type: 'button', 'aria-label': item.title, on: { click: () => onSelect && onSelect(item) } },

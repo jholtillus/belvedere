@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 import { toast } from './ui.js';
 import * as router from './router.js';
 import * as focus from './focus.js';
-import { cardItem } from '../components/card.js';
+import { cardItem, markListed } from '../components/card.js';
 
 export const hiddenMessage = item => `${item.title} is hidden from Home, Discover and Search. Restore it in Settings → Hidden titles.`;
 
@@ -120,6 +120,7 @@ export async function saveSelected() {
   try { on = await toggleWatchlist(item); }
   catch { toast('Could not update My List.', { error: true }); return true; }
   finally { busy = false; }
+  markListed(item, on);
   flashSaved(card && card.querySelector('.card-art'), on);
   return true;
 }

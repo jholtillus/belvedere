@@ -207,6 +207,9 @@ function registerIpc() {
     if (item) history.add({ ...item, source: 'stream', service: id, tmdbId: it.tmdbId, poster: it.poster }, p);
     return services.launch(id, { query: typeof o.query === 'string' ? o.query : undefined, url: typeof o.url === 'string' && /^https:\/\//.test(o.url) ? o.url : undefined, item, skipRegionCheck: Boolean(o.skipRegionCheck) }, win);
   });
+  handle('ads:get', () => ({ enabled: require('./ads').enabled(), notes: require('fs').existsSync(require('./ads').notesFile()) }));
+  handle('ads:set', on => { requireAdmin(); store.update('streaming', s => ({ ...s, adCover: Boolean(on) })); if (!on) require('./ads').finish(); return { enabled: Boolean(on) }; });
+  handle('ads:openNotes', () => require('./ads').openNotes());
   handle('services:setAdReduction', (id, on) => { requireAdmin(); return services.setAdReduction(id, on); });
 
   // Region connection (WireGuard config routed per service)
@@ -399,6 +402,7 @@ app.whenReady().then(async () => {
   library.useCatalog(catalog);
   services.setKeyHandler(remoteAction);
   services.registerPadBridge();
+  services.initAds();
   quick.prepare();
   physical.init(catalog, () => win && !win.isDestroyed() && win.webContents.send('physical:changed', physical.status()));
   registerIpc();

@@ -203,6 +203,18 @@ async function streamingSection(body, repaint) {
     try { state.services = await api.services.setAdReduction(s.id, on); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
   }, { color: s.color })));
 
+  // Ad cover: mute and black out ads with a countdown, back to normal when they end.
+  const cover = await api.services.adCover().catch(() => ({ enabled: true, notes: false }));
+  const coverPanel = panel('Ad cover', 'While an ad plays, Belvedere mutes it and covers the screen in black with the time left, then brings picture and sound back when the ad ends. It reads the ad label most services show on the player. Press any button to see the ad.',
+    h('div.chip-set', { 'data-nav-group': '' }, chip('Cover ads automatically', cover.enabled, async on => {
+      try { await api.services.setAdCover(on); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
+    })),
+    h('p', { style: { color: 'var(--text-3)', marginTop: 'var(--s-4)' } }, 'If an ad is missed, or something is covered that isn’t an ad, press Black screen during it. Belvedere saves a note of what the player showed (the on-screen labels only) to ad notes, which can be used to fit the detection to that service.'),
+    h('div.btn-row', btn('Show ad notes', { cls: 'ghost', icon: icon('folder'), onClick: async () => {
+      const ok = await api.services.openAdNotes().catch(() => false);
+      if (!ok) toast('No ad notes yet. Press Black screen during an ad to make one.');
+    } })));
+
   const regionName = countryName(t.country);
   const serviceChips = h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, t.services.includes(s.id), async on => {
     const ids = on ? [...t.services, s.id] : t.services.filter(x => x !== s.id);
@@ -269,6 +281,7 @@ async function streamingSection(body, repaint) {
       h('li', `Connect to a server in ${regionName} when you want the marked services, and disconnect before opening the others.`)));
 
   body.append(...[
+    coverPanel,
     panel('Ad reduction', 'Blocks most ad and tracking requests inside the chosen services, using the filter lists popular ad blockers use. Ads built into the video stream itself, common on Tubi, Pluto TV and ad-supported plans, cannot be removed this way. If a service stops working, switch it off here.', adChips),
     regionPanel, routedPanel, wg ? null : surfsharkPanel].filter(Boolean));
 }

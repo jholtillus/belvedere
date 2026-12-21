@@ -110,3 +110,96 @@ ipcRenderer.invoke('pad:config').then(cfg => {
   quick = (cfg && cfg.quick) || {};
   if (enabled) requestAnimationFrame(poll);
 }).catch(() => {});
+
+// ---- Ad watcher (see ads.js) ----
+// Most services mark an ad on the player with a short label and a countdown
+// ("Ad 1 of 2 · 0:24", "Ad · 0:15", "Your video will resume in 0:30"). While a
+// large video is on screen, this looks for such a label and reports it, with
+// the time left, to the main process, which mutes and covers the ad.
+const TIME = /(?:^|[^\d:])(\d{1,2}):([0-5]\d)(?![\d:])/g;
+const SECS = /\b(\d{1,3})\s*(?:s|sec|secs|seconds)\b/i;
+const AD_WORD = /(?:^|[^A-Za-z])(Ad|ad|Ads|ADS|Advertisement|ADVERTISEMENT|Commercial|COMMERCIAL|Sponsored)(?![A-Za-z])/;
+const AD_UPPER = /(?:^|[^A-Za-z])AD(?![A-Za-z])/;   // "AD" is also Audio Description: only with a countdown in the same text
+const STRONG = /\b(?:ads?|ad break)\s+\d+\s+(?:of|\/)\s+\d+\b|\b(?:video|show|program|programme|content|episode|movie)\s+will\s+(?:resume|start|begin|play)\b|\bad break\b|\bcommercial break\b/i;
+const NOT_AD = /audio desc|add to|download|adult/i;
+
+function seconds(text) {
+  const times = [...String(text).matchAll(TIME)].map(m => Number(m[1]) * 60 + Number(m[2]));
+  if (times.length >= 2 && /\d\s*\/\s*\d/.test(text)) return Math.max(0, times[1] - times[0]); // "0:05 / 0:30"
+  if (times.length) return Math.min(...times);
+  const s = SECS.exec(text);
+  return s ? Number(s[1]) : null;
+}
+
+const visibleEl = el => {
+  try { if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false; } catch { /* older Chromium */ }
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+};
+
+function bigVideo() {
+  const area = innerWidth * innerHeight;
+  return [...document.querySelectorAll('video')].find(v => {
+    const r = v.getBoundingClientRect();
+    return v.readyState >= 2 && r.width * r.height > area * 0.3;
+  }) || null;
+}
+
+// Short text near a node: the node's element, or a small parent around it.
+function around(el) {
+  let best = el;
+  for (let p = el.parentElement, i = 0; p && i < 3; p = p.parentElement, i++) {
+    const t = (p.innerText || '').trim();
+    if (t.length > 70) break;
+    best = p;
+  }
+  return (best.innerText || best.textContent || '').trim().replace(/\s+/g, ' ');
+}
+
+function detectAd() {
+  const video = bigVideo();
+  if (!video) return null;
+  // YouTube marks the player itself while an ad plays.
+  const yt = document.querySelector('.html5-video-player.ad-showing');
+  if (yt) {
+    const label = yt.querySelector('.ytp-ad-duration-remaining, .ytp-ad-preview-text, .ytp-ad-text');
+    const left = label ? seconds(label.textContent) : null;
+    const v = yt.querySelector('video');
+    return { text: 'YouTube ad', remaining: left ?? (v && v.duration ? Math.round(v.duration - v.currentTime) : null) };
+  }
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const own = n.nodeValue.trim();
+    if (!own || own.length > 50 || NOT_AD.test(own)) continue;
+    const word = AD_WORD.test(own), upper = AD_UPPER.test(own), strong = STRONG.test(own);
+    if (!word && !upper && !strong) continue;
+    const el = n.parentElement;
+    if (!el || el.closest('nav, header, select, [role=menu], [role=menubar]') || !visibleEl(el)) continue;
+    if (/\s/.test(own) && document.title.includes(own)) continue; // the programme's own name ("Ad Astra")
+    if (upper && !word && !strong && seconds(own) === null) continue;
+    const text = around(el);
+    if (NOT_AD.test(text)) continue;
+    const left = seconds(text);
+    if (left !== null || strong) return { text: text.slice(0, 80), remaining: left };
+  }
+  return null;
+}
+
+let adOn = false, hits = 0, misses = 0, lastSent = '';
+function watchAds() {
+  const found = detectAd();
+  if (found) { hits++; misses = 0; } else { misses++; hits = 0; }
+  // Two sightings in a row start the cover; about two seconds without one ends it.
+  if (!adOn && hits >= 2) adOn = true;
+  else if (adOn && misses >= 3) adOn = false;
+  const report = adOn ? { ad: true, remaining: found ? found.remaining : null, text: found ? found.text : '' } : { ad: false };
+  const key = JSON.stringify(report);
+  if (key !== lastSent && (found || !adOn)) { lastSent = key; ipcRenderer.send('ad:state', report); }
+  setTimeout(watchAds, 700);
+}
+
+ipcRenderer.invoke('ad:config').then(cfg => {
+  if (!cfg || !cfg.enabled) return;
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', () => setTimeout(watchAds, 1500), { once: true });
+  else setTimeout(watchAds, 1500);
+}).catch(() => {});

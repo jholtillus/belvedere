@@ -8,6 +8,7 @@ const store = require('./store');
 const adblock = require('./adblock');
 const tunnel = require('./tunnel');
 const deeplinks = require('./deeplinks');
+const ads = require('./ads');
 const quick = require('./quick');
 const fs = require('fs');
 
@@ -149,6 +150,9 @@ function openWindow(id, url, { fullscreen, parent }) {
     const action = keyHandler(input);
     // Quick buttons (black screen, mute) work on any key they are set to; while
     // the screen is black, any key brings it back.
+    // While an ad is covered, any other button shows it (sound stays off until it ends).
+    if (action !== 'blackout' && action !== 'mute' && ads.dismiss()) { event.preventDefault(); return; }
+    if (action === 'blackout' && !quick.isBlackout()) ads.noteManual();
     const quickAction = action === 'blackout' || action === 'mute' ? action : quick.isBlackout() ? 'lift' : null;
     if (quickAction && quick.handle(quickAction, win)) { event.preventDefault(); return; }
     // Backspace and printable keys belong to the site (search boxes, sign-in forms).
@@ -341,6 +345,8 @@ function registerPadBridge() {
   ipcMain.on('pad:action', (event, action, x, y) => {
     if (!isService(event.sender) || !padEnabled()) return;
     const wc = event.sender;
+    if (action !== 'blackout' && action !== 'mute' && ads.dismiss()) return;
+    if (action === 'blackout' && !quick.isBlackout()) ads.noteManual();
     const quickAction = action === 'blackout' || action === 'mute' ? action : quick.isBlackout() ? 'lift' : null;
     if (quickAction && quick.handle(quickAction, BrowserWindow.fromWebContents(wc))) return;
     const extra = extraFor(wc);
@@ -370,6 +376,11 @@ function flush(id) {
   return ses.cookies.flushStore().catch(() => {});
 }
 
+// Which service a page belongs to (by its session), and the open service window.
+const serviceIdOf = wc => { const s = SERVICES.find(x => wc.session === session.fromPartition(`persist:svc-${x.id}`)); return s ? s.id : null; };
+const playbackWindow = () => (playback && !playback.isDestroyed() ? playback : null);
+function initAds() { ads.init({ isServiceWc: wc => Boolean(serviceIdOf(wc)), serviceIdOf, playbackWindow }); }
+
 // Called on quit.
 function flushAll() {
   return Promise.all([...prepared].map(flush));
@@ -378,6 +389,6 @@ function flushAll() {
 module.exports = {
   FIREFOX_UA, googleSignInHeaders,
   flushAll,
-  SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, checkSignedIn, launch, registerPadBridge, addPadTarget,
+  initAds, SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, checkSignedIn, launch, registerPadBridge, addPadTarget,
   ALLOWED_PERMISSIONS, PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
 };

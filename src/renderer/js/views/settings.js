@@ -14,7 +14,7 @@ import { libraryEntries } from './library.js';
 
 const SECTIONS = [
   ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
-  ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'tv'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
+  ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'tv'], ['youtube', 'YouTube channels', 'play'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
   ['history', 'Watch history', 'eye'], ['hidden', 'Hidden titles', 'eyeOff'], ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
 ];
 // Sections only the Main profile sees.
@@ -509,7 +509,48 @@ async function hiddenSection(body, repaint) {
       btn('Restore all', { cls: 'ghost', icon: icon('refresh'), onClick: () => restore(list.map(i => i.id), 'All hidden titles are back on Home') })) : null));
 }
 
-const RENDER = { hidden: hiddenSection, history: historySection, streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
+// Trusted YouTube channels for the YouTube tab: added by a link, shared by every
+// profile (kids profiles see only the channels marked for them).
+const YT_ERRORS = {
+  YT_LINK_EMPTY: 'Paste a link to a YouTube channel first.',
+  YT_LINK_BAD: 'That isn’t a YouTube link. Use the channel’s address, such as youtube.com/@name.',
+  YT_NOT_FOUND: 'No channel was found at that link.',
+  YT_ALREADY: 'That channel is already on the list.',
+  YT_OFFLINE: 'YouTube couldn’t be reached. Check the connection and try again.'
+};
+async function youtubeSection(body, repaint) {
+  let channels = await api.youtube.channels().catch(() => []);
+  const link = h('input.input', { placeholder: 'Channel link, e.g. https://www.youtube.com/@channelname', 'data-nav': '', spellcheck: false, style: { flex: 1 } });
+  const result = h('p.setup-result');
+  const addIt = async () => {
+    result.className = 'setup-result'; result.textContent = 'Looking up the channel…';
+    try {
+      const before = new Set(channels.map(c => c.id));
+      channels = await api.youtube.add(link.value);
+      const added = channels.find(c => !before.has(c.id));
+      toast(`Added ${added ? added.name : 'the channel'}`);
+      repaint();
+    } catch (e) { result.className = 'setup-result error'; result.textContent = YT_ERRORS[e.code] || YT_ERRORS[e.message] || errMsg(e); }
+  };
+  link.addEventListener('keydown', e => { if (e.key === 'Enter') addIt(); });
+  const act = fn => async () => { try { channels = await fn(); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } };
+  body.append(
+    panel('Add a channel', 'Paste a link to a YouTube channel (its @name address, a /channel/ address, or one of its videos). Its latest videos appear on the YouTube tab, newest first; anything from the last 30 days is marked New.',
+      h('div.btn-row', { 'data-nav-group': '' }, link, btn('Add channel', { cls: 'accent', icon: icon('plus'), onClick: addIt })), result),
+    panel('Channels', channels.length ? 'Shown on the YouTube tab in this order. Kids profiles see only the channels marked for them.' : 'No channels yet.',
+      channels.length ? h('div.list', channels.map((c, i) => h('div.list-row.yt-channel-row', { 'data-nav-group': '' },
+        c.avatar ? h('img.yt-avatar', { src: c.avatar, alt: '' }) : h('span.yt-avatar'),
+        h('div.label', h('strong', c.name), h('span', c.handle || c.url)),
+        h('span', { style: { color: 'var(--text-3)', fontSize: 'var(--fs-sm)' } }, 'Kids profiles'),
+        toggle(Boolean(c.kids), on => api.youtube.setKids(c.id, on).catch(e => toast(errMsg(e), { error: true })), `Show ${c.name} to kids profiles`),
+        i > 0 ? btn('Up', { cls: 'sm ghost', onClick: act(() => api.youtube.move(c.id, -1)) }) : null,
+        i < channels.length - 1 ? btn('Down', { cls: 'sm ghost', onClick: act(() => api.youtube.move(c.id, 1)) }) : null,
+        btn('Remove', { cls: 'sm ghost danger', icon: icon('trash'), onClick: async () => {
+          if (await confirm({ title: `Remove ${c.name}?`, message: 'Its videos leave the YouTube tab. Videos saved to Watch later stay there.', okLabel: 'Remove', danger: true })) act(() => api.youtube.remove(c.id))();
+        } })))) : null));
+}
+
+const RENDER = { youtube: youtubeSection, hidden: hiddenSection, history: historySection, streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
 
 export async function render(el, params) {
   let section = params.section || 'profiles';

@@ -11,10 +11,12 @@ import * as router from './router.js';
 import * as focus from './focus.js';
 import { cardItem, markListed } from '../components/card.js';
 
-export const hiddenMessage = item => `${item.title} is hidden from Home, Discover and Search. Restore it in Settings → Hidden titles.`;
+export const hiddenMessage = item => item.source === 'youtube'
+  ? `${item.title} is hidden from the YouTube tab. Restore it in Settings → Hidden titles.`
+  : `${item.title} is hidden from Home, Discover and Search. Restore it in Settings → Hidden titles.`;
 
 const calm = () => document.documentElement.classList.contains('reduce-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
-const ACTS_ON = ['home', 'discover', 'search', 'physical', 'details', 'library'];
+const ACTS_ON = ['home', 'discover', 'search', 'physical', 'details', 'library', 'youtube'];
 
 // The selected card's title, or the open title page's.
 function target() {
@@ -108,7 +110,7 @@ export async function saveSelected() {
   const t = target();
   if (!t) return false;
   const { card, item } = t;
-  if (!item || !item.id) { toast('Select a title first, then press Save to My List.'); return true; }
+  if (!item || !item.id) { toast(t.route.name === 'youtube' ? 'Select a video first, then press Save to add it to Watch later.' : 'Select a title first, then press Save to My List.'); return true; }
   if (!card) {
     // On a title's page: the page's own My List button does the work.
     const b = document.querySelector('.view [data-list-button]');
@@ -122,5 +124,6 @@ export async function saveSelected() {
   finally { busy = false; }
   markListed(item, on);
   flashSaved(card && card.querySelector('.card-art'), on);
+  if (item.source === 'youtube') document.dispatchEvent(new CustomEvent('yt-later-changed'));
   return true;
 }

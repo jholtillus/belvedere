@@ -46,6 +46,7 @@ export function markListed(item, on) {
 
 // The title behind each card, for the Hide title button.
 const items = new WeakMap();
+export function registerCard(el, item) { items.set(el, item); return el; }
 export function cardItem(el) { const c = el && el.closest && el.closest('.card'); return c ? items.get(c) || null : null; }
 
 export function card(item, { onSelect, sub, shelf = true } = {}) {

@@ -53,6 +53,11 @@ contextBridge.exposeInMainWorld('belvedere', {
   },
   progress: { get: () => call('progress:get'), set: (k, v) => call('progress:set', k, v) },
   watchlist: { get: () => call('watchlist:get'), toggle: item => call('watchlist:toggle', item) },
+  youtube: {
+    channels: () => call('yt:channels'), add: link => call('yt:add', link), remove: id => call('yt:remove', id),
+    setKids: (id, on) => call('yt:setKids', id, on), move: (id, by) => call('yt:move', id, by),
+    feeds: opts => call('yt:feeds', opts), later: () => call('yt:later'), toggleLater: item => call('yt:toggleLater', item)
+  },
   setup: { status: () => call('setup:status'), complete: () => call('setup:complete') },
   power: { keepAwake: on => call('power:keepAwake', on) },
   backup: { export: () => call('backup:export'), import: () => call('backup:import') },

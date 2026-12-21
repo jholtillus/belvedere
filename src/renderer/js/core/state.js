@@ -11,6 +11,7 @@ export const state = {
   progress: {},
   catalog: { hasKey: false },
   watchlist: [],
+  ytLater: [],   // YouTube's Watch later, kept apart from My List
   hidden: [],
   physical: { items: [], waiting: 0, running: false, formats: ['4K UHD', 'Blu-ray', 'DVD'] }
 };
@@ -71,18 +72,20 @@ export async function boot() {
 
 // Per-profile list; reload after every profile switch.
 export async function refreshWatchlist() {
-  [state.watchlist, state.hidden] = state.profile
-    ? await Promise.all([api.watchlist.get().catch(() => []), api.feed.hidden().catch(() => [])])
-    : [[], []];
+  [state.watchlist, state.hidden, state.ytLater] = state.profile
+    ? await Promise.all([api.watchlist.get().catch(() => []), api.feed.hidden().catch(() => []), api.youtube ? api.youtube.later().catch(() => []) : []])
+    : [[], [], []];
   return state.watchlist;
 }
 // Titles this profile hid from the home page (restored in Settings → Hidden titles).
 export function isHidden(item) { return state.hidden.some(i => i.id === item.id); }
 export async function hideFromFeed(item) { state.hidden = await api.feed.hide(item); }
 export async function unhide(ids) { state.hidden = await api.feed.unhide(ids); return state.hidden; }
-export function inWatchlist(item) { return state.watchlist.some(i => i.id === item.id); }
+// YouTube videos go on the YouTube tab's own Watch later list; everything else on My List.
+export function inWatchlist(item) { return (item.source === 'youtube' ? state.ytLater : state.watchlist).some(i => i.id === item.id); }
 export async function toggleWatchlist(item) {
-  state.watchlist = await api.watchlist.toggle(item);
+  if (item.source === 'youtube') state.ytLater = await api.youtube.toggleLater(item);
+  else state.watchlist = await api.watchlist.toggle(item);
   return inWatchlist(item);
 }
 

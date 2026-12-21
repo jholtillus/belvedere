@@ -295,7 +295,7 @@ function registerIpc() {
   handle('physical:rematch', id => { requireAdmin(); return physical.rematch(String(id)); });
 
   // Titles hidden from the home page, per profile. Restored from Settings.
-  const HIDE_KEYS = ['id', 'source', 'type', 'tmdbId', 'title', 'year', 'poster', 'posterId', 'service'];
+  const HIDE_KEYS = ['id', 'source', 'type', 'tmdbId', 'title', 'year', 'poster', 'posterId', 'service', 'videoId', 'thumb', 'channelName'];
   handle('feed:hidden', () => store.get('hidden')[store.get('activeProfileId')] || []);
   handle('feed:hide', item => {
     const pid = store.get('activeProfileId');
@@ -315,6 +315,17 @@ function registerIpc() {
     return store.get('hidden')[pid] || [];
   });
   handle('home:boot', () => store.get('homeBoot') || 0);
+
+  // Trusted YouTube channels (shared; changed in Settings) and each profile's Watch later.
+  const youtube = require('./youtube');
+  handle('yt:channels', () => youtube.list());
+  handle('yt:add', link => { requireAdmin(); return youtube.add(link); });
+  handle('yt:remove', id => { requireAdmin(); return youtube.remove(id); });
+  handle('yt:setKids', (id, on) => { requireAdmin(); return youtube.setKids(id, on); });
+  handle('yt:move', (id, by) => { requireAdmin(); return youtube.move(id, by === -1 ? -1 : 1); });
+  handle('yt:feeds', opts => youtube.feeds(activeProfile(), opts || {}));
+  handle('yt:later', () => youtube.later(store.get('activeProfileId')));
+  handle('yt:toggleLater', item => youtube.toggleLater(store.get('activeProfileId'), item));
 
   // Watchlist, per profile
   handle('watchlist:get', () => store.get('watchlist')[store.get('activeProfileId')] || []);

@@ -209,8 +209,9 @@ function registerIpc() {
   });
   handle('ads:get', () => {
     const s = store.get('streaming') || {};
-    return { enabled: require('./ads').enabled(), notes: require('fs').existsSync(require('./ads').notesFile()), music: s.adMusic !== false, volume: s.adMusicVolume ?? 0.45 };
+    return { enabled: require('./ads').enabled(), notes: require('fs').existsSync(require('./ads').notesFile()), music: s.adMusic !== false, volume: s.adMusicVolume ?? 0.45, autoPlay: s.autoPlayMovies !== false };
   });
+  handle('streaming:setAutoPlay', on => { requireAdmin(); store.update('streaming', s => ({ ...s, autoPlayMovies: Boolean(on) })); return Boolean(on); });
   handle('ads:setMusic', ({ music, volume } = {}) => {
     requireAdmin();
     store.update('streaming', s => ({ ...s,

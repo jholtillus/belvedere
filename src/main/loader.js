@@ -44,6 +44,7 @@ function page({ title, service, color }) {
 <script>
   requestAnimationFrame(() => document.body.classList.add('in'));
   window.fadeIn = () => { document.body.classList.remove('out'); document.body.classList.add('in'); };
+  window.say = t => { const l = document.querySelector('.label'); l.textContent = t; l.style.letterSpacing = '.18em'; };
   window.fadeOut = () => { document.body.classList.remove('in'); document.body.classList.add('out'); };
 </script></body></html>`;
 }
@@ -71,7 +72,7 @@ function cover(win, { title, service, color = '#6EA8FE' }) {
   screen.setIgnoreMouseEvents(true);
   screen.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page({ title, service, color })));
 
-  let done = false, paused = false, limit = null, probe = null, arriving = null;
+  let done = false, paused = false, limit = null, probe = null, arriving = null, held = false;
   const alive = () => !done && !screen.isDestroyed() && !win.isDestroyed();
   const fit = () => { if (alive()) screen.setBounds(win.getBounds()); };
   const run = js => (screen.isDestroyed() ? Promise.resolve() : screen.webContents.executeJavaScript(js).catch(() => {}));
@@ -105,11 +106,21 @@ function cover(win, { title, service, color = '#6EA8FE' }) {
     if (!alive() || wc.isLoading()) return;
     const r = await wc.executeJavaScript(PROBE, true).catch(() => null);
     if (!r || !alive()) return;
-    if (r.video) return arrived();
+    if (r.video && !held) return arrived(); // while Play is being pressed, a trailer doesn't count
     if (r.profile || r.signIn) pause(); else resume();
   }, 700);
   startLimit();
-  return { arrived, finish };
+  // Belvedere is pressing Play on the title page: stay up until release().
+  const hold = () => { if (!alive()) return; held = true; clearTimeout(arriving); arriving = null; startLimit(); };
+  // Done pressing Play; with a message, it shows a moment before fading.
+  const release = message => {
+    held = false;
+    if (!alive()) return;
+    if (!message) return arrived();
+    run(`say(${JSON.stringify(String(message))})`);
+    clearTimeout(arriving); arriving = setTimeout(finish, 1800);
+  };
+  return { arrived, finish, hold, release };
 }
 
 module.exports = { cover };

@@ -1,7 +1,7 @@
 {
   "name": "belvedere",
   "productName": "Belvedere",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Ten-foot home entertainment hub for Windows: streaming services, local media, parental controls and remote navigation.",
   "main": "src/main/main.js",
   "author": "Belvedere",

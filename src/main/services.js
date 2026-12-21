@@ -10,6 +10,7 @@ const tunnel = require('./tunnel');
 const deeplinks = require('./deeplinks');
 const ads = require('./ads');
 const loader = require('./loader');
+const autoplay = require('./autoplay');
 const quick = require('./quick');
 const fs = require('fs');
 
@@ -321,6 +322,7 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   if (playback && !playback.isDestroyed()) playback.close();
   const ses = await prepare(id, { skipRegionCheck });
   const title = (item && item.title) || query;
+  if (item) item = { ...item, autoPlay: autoplay.enabled(store) };
   const direct = !url && item ? await deeplinks.resolve(id, ses, { ...item, language: store.get('catalog').language }) : null;
   const viaHome = !url && !direct && item && deeplinks.typesSearch(id);
   const target = url || direct || (title && !viaHome ? svc.search + encodeURIComponent(title) : svc.home);
@@ -329,11 +331,21 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   const pwc = playback.webContents;
   // Opening a title: a loading screen covers the trip through the service's pages.
   const loading = item && !url ? loader.cover(playback, { title: item.title, service: svc.name, color: svc.color }) : null;
+  // On the title's page: a movie is started there (with the loading screen still up);
+  // a show stays on its page to choose an episode. If Play can't be pressed, or
+  // doesn't start the movie, the loading screen fades onto the title's page.
+  const onTitle = page => {
+    titlePages.set(pwc, page);
+    if (!loading) return;
+    if (item.type === 'tv' || !item.autoPlay || !autoplay.SERVICES.has(id)) return loading.arrived();
+    loading.hold();
+    autoplay.start(pwc, { title: item.title, titleUrl: page }, r => loading.release(r.playing ? null : autoplay.MESSAGES[r.reason]));
+  };
   if (direct) {
     titlePages.set(pwc, direct);
-    if (loading) pwc.once('did-finish-load', () => loading.arrived());
+    if (loading) pwc.once('did-finish-load', () => onTitle(direct));
   }
-  const finding = !url && !direct && item && deeplinks.inPage(id, pwc, item, page => { titlePages.set(pwc, page); if (loading) loading.arrived(); }); // on from the search to the title's page
+  const finding = !url && !direct && item && deeplinks.inPage(id, pwc, item, onTitle); // on from the search to the title's page
   if (loading && !direct && !finding) pwc.once('did-finish-load', () => loading.arrived()); // no finder for this service: its search page is the end
   if (svc.unmuteOnPlay) unmuteOnPlay(playback.webContents);
   // HBO Max sends a signed-out visitor from the app to its marketing site, which

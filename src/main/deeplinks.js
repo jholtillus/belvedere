@@ -37,7 +37,7 @@ const PRIME = `(() => {
     const exact = links.filter(x => norm(x.a.textContent) === norm(title));
     const found = exact.length ? exact : links.filter(x => loose(x.a.textContent) === loose(title));
     const pick = found.find(x => x.c.getAttribute('data-card-entitlement') === 'Entitled') || found[0];
-    return { ready: true, href: pick ? pick.a.href : null };
+    return { ready: true, href: pick ? pick.a.href : null, entitled: Boolean(pick && pick.c.getAttribute('data-card-entitlement') === 'Entitled') };
   })()`;
 
 // Any other service: result links matching the service's title-page address,
@@ -98,9 +98,14 @@ const FOCUS_SEARCH = `(() => {
 // settled, take the top result if no label matched (Disney+ labels its tiles
 // inconsistently).
 const IN_PAGE = {
-  prime: { script: PRIME, href: '^https://www\\.amazon\\.com/gp/video/detail/' },
+  // Prime Video: a movie included with the account opens playing (autoplay=1); a show,
+  // or a movie only to rent or buy, opens its page.
+  prime: { script: PRIME, href: '^https://www\\.amazon\\.com/gp/video/detail/', rewrite: (h, item, res) => {
+    try { const u = new URL(h); u.searchParams.delete('autoplay'); if (item.type !== 'tv' && res.entitled && item.autoPlay) u.searchParams.set('autoplay', '1'); return u.href; } catch { return h; }
+  } },
   // Netflix: straight into playback; Back goes to the title's page (/title/…), not the player.
-  netflix: { href: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:watch|title)/\\d+', rewrite: h => h.replace(/\/(?:watch|title)\/(\d+).*$/, '/watch/$1'),
+  // Netflix: a movie straight into playback; a show to its page, to choose an episode.
+  netflix: { href: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:watch|title)/\\d+', rewrite: (h, item) => h.replace(/\/(?:watch|title)\/(\d+).*$/, item.type !== 'tv' && item.autoPlay ? '/watch/$1' : '/title/$1'),
     titlePage: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?title/\\d+', titleOf: h => h.replace(/\/(?:watch|title)\/(\d+).*$/, '/title/$1') },
   // HBO Max drops the search link's query when it asks "Who's watching?" first,
   // so, as with Disney+, the title is typed into its search after the profile.
@@ -150,7 +155,7 @@ function inPage(serviceId, wc, item, onTitle = () => {}) {
     const res = await wc.executeJavaScript(code, true).catch(() => null);
     if (res && res.href && allowed.test(res.href)) {
       found(res.href);
-      wc.loadURL(cfg.rewrite ? cfg.rewrite(res.href) : res.href);
+      wc.loadURL(cfg.rewrite ? cfg.rewrite(res.href, item, res) : res.href);
       return;
     }
     const now = Date.now();

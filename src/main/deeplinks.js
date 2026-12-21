@@ -100,7 +100,9 @@ const FOCUS_SEARCH = `(() => {
 const IN_PAGE = {
   prime: { script: PRIME, href: '^https://www\\.amazon\\.com/gp/video/detail/' },
   netflix: { href: '^https://www\\.netflix\\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:watch|title)/\\d+', rewrite: h => h.replace(/\/(?:watch|title)\/(\d+).*$/, '/watch/$1') }, // straight into playback
-  max: { href: '^https://play\\.hbomax\\.com/(?:movie|show|series|feature|standalone|mini-series|video)/[^/?#]+' },
+  // HBO Max drops the search link's query when it asks "Who's watching?" first,
+  // so, as with Disney+, the title is typed into its search after the profile.
+  max: { href: '^https://play\\.hbomax\\.com/(?:movie|show|series|feature|standalone|mini-series|video)/[^/?#]+', type: true },
   disney: { href: '^https://www\\.disneyplus\\.com/(?:[a-z]{2}-[a-z]{2}/)?(?:browse/entity-|movies/|series/)', type: true, firstResult: true },
   hulu: { href: '^https://www\\.hulu\\.com/(?:movie|series)/[^/?#]+' },
   appletv: { href: '^https://tv\\.apple\\.com/(?:[a-z]{2}/)?(?:movie|show)/' },

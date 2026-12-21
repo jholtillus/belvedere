@@ -105,6 +105,9 @@ async function start() {
     return false;
   });
 
+  // Back from a streaming window: if nothing is selected, select something.
+  window.addEventListener('focus', () => { if (!focus.current()) requestAnimationFrame(() => { if (!focus.current()) focus.focusFirst(document.querySelector('[data-nav-scope]') ? undefined : document.querySelector('.view')); }); });
+
   const setupStatus = await api.setup.status().catch(() => ({ complete: true }));
   if (!setupStatus.complete) { router.go('setup', {}, { root: true }); return; }
 

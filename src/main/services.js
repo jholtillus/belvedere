@@ -325,7 +325,11 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
     };
     wc.on('did-navigate', guard);
   }
-  playback.on('closed', () => { playback = null; clearInterval(flusher); flush(id); if (parent && !parent.isDestroyed()) parent.focus(); });
+  playback.on('closed', () => {
+    playback = null; clearInterval(flusher); flush(id);
+    // Hand the keyboard and controller back to Belvedere's own page.
+    if (parent && !parent.isDestroyed()) { parent.show(); parent.focus(); parent.webContents.focus(); }
+  });
   return true;
 }
 

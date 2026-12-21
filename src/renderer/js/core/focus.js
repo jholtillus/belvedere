@@ -5,9 +5,14 @@
 
 const memory = new WeakMap();
 
+// The topmost focus trap that still has something to select; a leftover empty
+// one must not trap the selection with nowhere to go.
 function scopeRoot() {
   const scopes = [...document.querySelectorAll('[data-nav-scope]')];
-  return scopes.length ? scopes[scopes.length - 1] : document.body;
+  for (let i = scopes.length - 1; i >= 0; i--) {
+    if ([...scopes[i].querySelectorAll('[data-nav]')].some(visible)) return scopes[i];
+  }
+  return document.body;
 }
 
 function visible(el) {

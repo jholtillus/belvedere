@@ -60,8 +60,10 @@ function actionFor(key, code) {
 
 export function dispatch(action, source = 'key') {
   const q = quickApi();
-  if (q && QUICK.has(action)) { q.press(action).catch(() => {}); return true; }
-  if (q && quickState.blackout) { q.press('lift').catch(() => {}); return true; }
+  const sync = st => { if (st && typeof st === 'object') quickState = st; };
+  if (q && QUICK.has(action)) { q.press(action).then(sync, () => {}); return true; }
+  // A press that only lifts the black screen; the answer also corrects a stale state.
+  if (q && quickState.blackout) { q.press('lift').then(sync, () => {}); return true; }
   for (let i = handlers.length - 1; i >= 0; i--) {
     const res = handlers[i](action, source);
     if (res === true) return true;
@@ -87,7 +89,7 @@ window.addEventListener('keydown', e => {
 
   e.preventDefault();
   if (e.repeat && action === 'select') return;
-  dispatch(action);
+  try { dispatch(action); } catch (err) { console.error(err); }
 }, true);
 
 window.addEventListener('mousemove', () => document.body.classList.remove('using-remote'), { passive: true });
@@ -108,11 +110,21 @@ let polling = false;
 // on a timer then: the controller must still be able to lift it.
 const nextPoll = () => document.hidden ? setTimeout(() => poll(performance.now()), 16) : requestAnimationFrame(poll);
 
+// The loop never stops: a controller can vanish from this window for a moment
+// (while a streaming window is in front, or a Bluetooth hiccup) without a new
+// "connected" event when it returns. With no controller it checks twice a second.
 function poll(t) {
+  try { readPads(t); } catch (err) { console.error(err); } // one bad press must not end the loop
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
-  if (!pads.length) { polling = false; return; }
+  if (!pads.length) { held.clear(); setTimeout(() => poll(performance.now()), 500); return; }
+  nextPoll();
+}
+
+function readPads(t) {
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  if (!pads.length) return;
   // While a streaming window has focus, the controller belongs to that window.
-  if (!document.hasFocus()) { held.clear(); nextPoll(); return; }
+  if (!document.hasFocus()) { held.clear(); return; }
   for (const pad of pads) {
     const active = new Set();
     let learned = false;
@@ -137,8 +149,8 @@ function poll(t) {
     }
     for (const key of [...held.keys()]) if (key.startsWith(String(pad.index)) && !active.has(key.slice(String(pad.index).length))) held.delete(key);
   }
-  nextPoll();
-}
+  }
+
 
 function fire(action) {
   document.body.classList.add('using-remote');
@@ -146,4 +158,6 @@ function fire(action) {
   dispatch(action, 'gamepad');
 }
 
-window.addEventListener('gamepadconnected', () => { if (!polling) { polling = true; requestAnimationFrame(poll); } });
+const startPolling = () => { if (!polling) { polling = true; requestAnimationFrame(poll); } };
+window.addEventListener('gamepadconnected', startPolling);
+startPolling();

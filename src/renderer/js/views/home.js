@@ -1,6 +1,7 @@
 import { h, btn, hueFor, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
+import { labelCards } from '../core/labels.js';
 import { state, activeServices, isAllowed, isHidden, MOVIE_RATINGS, TV_RATINGS } from '../core/state.js';
 import { row } from '../components/card.js';
 import { defaultFilters, familyCap } from '../components/filters.js';
@@ -113,6 +114,8 @@ export async function render(el) {
   const discover = (type, extra) => () => router.go('discover', { preset: { type, ...extra } });
   const label = g => g.type === 'tv' ? `Top rated ${g.genre[1]} shows` : `Top rated ${g.genre[1]} movies`;
 
+  // Name each card after a service the title is really on, a row at a time.
+  queueMicrotask(async () => { for (const r of el.querySelectorAll('section.row')) { if (!el.isConnected) return; await labelCards(r); } });
   add(el,
     featured ? hero(featured, 'New on your services') : null,
     !state.catalog.hasKey && window.belvedere ? keyNotice() : null,

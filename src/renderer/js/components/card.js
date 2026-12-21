@@ -24,10 +24,10 @@ export function artwork(item) {
   return art;
 }
 
-export function sourceLabel(item) {
+export function sourceLabel(item, { shelf = true } = {}) {
   if (item.source === 'local') return { name: 'Local file', color: 'var(--text-3)' };
-  // A disc on the shelf comes before any streaming service.
-  const disc = onShelf(item);
+  // A disc on the shelf comes before any streaming service (unless physical media is filtered out).
+  const disc = shelf && onShelf(item);
   if (disc) return { name: disc.formats.join(' · ') || 'Disc', color: 'var(--accent)' };
   const s = item.service && serviceById(item.service);
   return s ? { name: s.name, color: s.color } : { name: item.type === 'tv' ? 'Series' : 'Movie', color: 'var(--text-3)' };
@@ -48,7 +48,7 @@ export function markListed(item, on) {
 const items = new WeakMap();
 export function cardItem(el) { const c = el && el.closest && el.closest('.card'); return c ? items.get(c) || null : null; }
 
-export function card(item, { onSelect, sub } = {}) {
+export function card(item, { onSelect, sub, shelf = true } = {}) {
   const allowed = isAllowed(item);
   const art = artwork(item);
   const prog = progressFor(item);
@@ -56,7 +56,7 @@ export function card(item, { onSelect, sub } = {}) {
   else if (prog && prog.duration) art.append(h('div.card-progress', h('span', { style: { width: `${Math.min(100, (prog.position / prog.duration) * 100)}%` } })));
   if (!allowed) art.append(h('div.card-lock', icon('lock')));
   if (inWatchlist(item)) art.append(listedMark());
-  const src = sourceLabel(item);
+  const src = sourceLabel(item, { shelf });
   const subline = sub || item.sub || [item.year || item.meta?.year, item.type === 'tv' && item.season ? `S${item.season} · E${item.episode}` : null].filter(Boolean).join(' · ');
   const el = h('button.card', { 'data-nav': '', type: 'button', 'aria-label': item.title, on: { click: () => onSelect && onSelect(item) } },
     art,
@@ -65,6 +65,7 @@ export function card(item, { onSelect, sub } = {}) {
       h('div.card-sub', h('span.dot', { style: { background: src.color } }), h('span', [src.name, subline].filter(Boolean).join(' · ')))
     ));
   items.set(el, item);
+  if (!shelf) el.dataset.noShelf = '';
   return el;
 }
 

@@ -53,6 +53,7 @@ function makeCover() {
   cover.setAlwaysOnTop(true, 'screen-saver');
   cover.setVisibleOnAllWorkspaces(true);
   cover.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(PAGE));
+  cover.webContents.on('did-finish-load', paint); // the first ad can arrive before the page is ready
   cover.on('closed', () => { cover = null; });
 }
 
@@ -111,7 +112,10 @@ function update(wc, report) {
   if (report.ad) {
     if (!enabled() || quick.isBlackout()) return;
     if (active && active.wc === wc) {
-      if (Number.isFinite(report.remaining)) active.remaining = report.remaining;
+      // The countdown runs on its own from the first reading. A later reading only
+      // replaces it when it is clearly different (the next ad in a break, say),
+      // so the page's own clock doesn't make it jump back and forth.
+      if (Number.isFinite(report.remaining) && (!Number.isFinite(active.remaining) || Math.abs(report.remaining - active.remaining) > 2)) active.remaining = report.remaining;
       active.text = report.text;
       paint();
       return;

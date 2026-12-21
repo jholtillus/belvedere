@@ -162,6 +162,10 @@ function openWindow(id, url, { fullscreen, parent }) {
   });
   // Pop-ups (e.g. "Sign in with Google") stay inside the same signed-in session.
   win.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { parent: win, autoHideMenuBar: true, webPreferences } }));
+  // No scrollbars on a TV: the pages still scroll with the remote and controller.
+  win.webContents.on('dom-ready', () => {
+    win.webContents.insertCSS('html, body { scrollbar-width: none !important; } ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }', { cssOrigin: 'user' }).catch(() => {});
+  });
   win.once('ready-to-show', () => win.show());
   win.loadURL(url);
   return win;

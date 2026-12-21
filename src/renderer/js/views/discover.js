@@ -8,6 +8,7 @@ import { openFilters, defaultFilters, familyCap, activeCount, SORTS } from '../c
 import * as input from '../core/input.js';
 import * as router from '../core/router.js';
 import * as focus from '../core/focus.js';
+import { labelCards } from '../core/labels.js';
 
 let saved = null; // filters persist while the app is open
 let savedServices = null; // the signed-in services when they were saved
@@ -87,24 +88,6 @@ function profileLimit(type) {
   return scale.indexOf(limit) === scale.length - 1 ? null : limit;
 }
 
-// Discover results don't say which service each title is on, so look that up
-// afterwards and label each card, as Home does. Prefers the services chosen in
-// the filter, then the profile's other services.
-async function labelSources(items, cards, chosen) {
-  const todo = items.map((item, i) => ({ item, el: cards[i] })).filter(x => !x.item.service && x.item.source !== 'physical');
-  if (!todo.length) return;
-  const found = await api.catalog.providers(todo.map(x => ({ type: x.item.type, tmdbId: x.item.tmdbId }))).catch(() => null);
-  if (!found) return;
-  const order = [...(chosen || []), ...activeServices().map(s => s.id)];
-  for (const { item, el } of todo) {
-    const on = found[`${item.type}-${item.tmdbId}`] || [];
-    const pick = order.find(id => on.includes(id));
-    if (!pick || !el.isConnected) continue;
-    item.service = pick;
-    el.querySelector('.card-sub')?.replaceWith(card(item).querySelector('.card-sub'));
-  }
-}
-
 export async function render(el, params = {}) {
   if (!state.catalog.hasKey && !isMock) {
     el.append(h('h1', { style: { marginBottom: 'var(--s-6)' } }, 'Discover'), h('div.empty', icon('compass'),
@@ -173,9 +156,9 @@ export async function render(el, params = {}) {
       if (shelfOnly) totalPages = page + (shelfQueue.length ? 1 : 0); // discs only: 40 a page
       status.replaceChildren();
       if (reset && !items.length) status.replaceChildren(h('div.empty', icon('filter'), h('h3', 'No matches'), h('p', 'Try fewer filters, or include more services or your physical media.'), h('div.btn-row', btn('Reset filters', { cls: 'accent', onClick: () => apply(defaultFilters(f.type)) }))));
-      const cards = items.map(i => card(i, { onSelect: open }));
+      const cards = items.map(i => card(i, { onSelect: open, shelf: withShelf }));
       results.append(...cards);
-      labelSources(items, cards, f.services);
+      labelCards(results, f.services);
       // Load more moves the selection to the first new title, just below where you were.
       footer.replaceChildren(page < totalPages ? btn('Load more', { onClick: () => { page++; params.pages = page; load(false).then(added => added && focus.focus(added)); } }) : '');
       return cards[0] || null;

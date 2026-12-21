@@ -1,6 +1,7 @@
 import { h, set } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api, isMock } from '../core/bridge.js';
+import { labelCards } from '../core/labels.js';
 import { state, isAllowed, isHidden, physicalTitles } from '../core/state.js';
 import { grid } from '../components/card.js';
 import { keyboard } from '../components/keyboard.js';
@@ -35,6 +36,7 @@ export async function render(el) {
       local.length ? h('h3', 'In your library') : null, local.length ? grid(local, { onSelect: open }) : null,
       allowedStream.length ? h('h3', 'Streaming') : null, allowedStream.length ? grid(allowedStream, { onSelect: open }) : null,
       !shelf.length && !local.length && !allowedStream.length ? h('div.empty', { style: { margin: '0', maxWidth: 'none' } }, icon('search'), h('h3', 'No results'), h('p', `Nothing matched “${q}”.`)) : null);
+    labelCards(results);
   };
   const schedule = () => { clearTimeout(timer); timer = setTimeout(run, 280); };
   field.addEventListener('input', schedule);

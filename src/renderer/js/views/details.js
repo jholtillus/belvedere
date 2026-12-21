@@ -117,7 +117,9 @@ async function streamDetails(el, item) {
   el.replaceChildren();
   let allowed = isAllowed({ ...d, source: d.rating ? 'catalog' : 'stream' });
   // The main Watch button only ever points at something you can watch at no extra cost.
-  const primary = d.offers.find(o => INCLUDED_KINDS.includes(o.kind) && activeServices().some(s => s.id === o.serviceId));
+  // It is the service the card named, when the title is really there, so the card and this page agree.
+  const watchable = o => INCLUDED_KINDS.includes(o.kind) && activeServices().some(s => s.id === o.serviceId);
+  const primary = d.offers.find(o => watchable(o) && o.serviceId === item.service) || d.offers.find(watchable);
   const paint = () => {
     // A disc on the shelf comes first; streaming is then the alternative.
     const shelf = onShelf(item) || onShelf(d);

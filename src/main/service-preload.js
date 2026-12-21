@@ -154,7 +154,8 @@ function allRoots() {
   }
   return roots;
 }
-const deepQuery = (sel, roots) => { for (const r of roots) { const hit = r.querySelector(sel); if (hit) return hit; } return null; }; // a label alone, its countdown elsewhere
+// The first match that is showing (a player may keep hidden copies of its ad label).
+const deepQuery = (sel, roots) => { for (const r of roots) for (const hit of r.querySelectorAll(sel)) if (visibleEl(hit)) return hit; return null; }; // a label alone, its countdown elsewhere
 
 // Every text node, inside open shadow roots too.
 function* texts(root, budget = { n: 30000 }) {
@@ -216,8 +217,8 @@ function detectAd() {
   const roots = allRoots();
   for (const [labelSel, timeSel] of KNOWN_ADS) {
     const lab = deepQuery(labelSel, roots);
-    if (!lab || !visibleEl(lab)) continue;
-    const time = deepQuery(timeSel, roots);
+    if (!lab) continue;
+    const time = (lab.matches(timeSel) ? lab : lab.querySelector(timeSel)) || deepQuery(timeSel, roots);
     return { text: (lab.innerText || lab.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80), remaining: time ? seconds(time.textContent) : null };
   }
   const area = video.getBoundingClientRect();

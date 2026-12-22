@@ -42,6 +42,45 @@ if (!/^accounts\.(google|youtube)\.com$/.test(location.hostname)) {
   } catch { /* older Electron */ }
 }
 
+// ---- YouTube: ads removed from the player's data ----
+// What a typical ad blocker does on YouTube (uBlock Origin's YouTube filters):
+// ad placements are taken out of the video data the page receives, so the
+// player has no ads to play. Only with ad reduction on for YouTube (Settings →
+// Streaming). Ads that still get through are sped past and skipped (below).
+const IS_YOUTUBE = /(^|\.)youtube\.com$/.test(location.hostname) && !/^accounts\./.test(location.hostname);
+let ytAdFree = false;
+if (IS_YOUTUBE) {
+  try { ytAdFree = Boolean(ipcRenderer.sendSync('svc:ytAdFree')); } catch { /* off */ }
+  if (ytAdFree) {
+    try {
+      contextBridge.executeInMainWorld({
+        func: () => {
+          const KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
+          const hasAds = o => o && typeof o === 'object' && (KEYS.some(k => k in o) || (o.playerResponse && typeof o.playerResponse === 'object'));
+          const prune = o => {
+            try {
+              if (Array.isArray(o)) { for (const x of o) prune(x); return o; }
+              if (!o || typeof o !== 'object') return o;
+              for (const k of KEYS) if (k in o) delete o[k];
+              if (o.playerResponse && typeof o.playerResponse === 'object') prune(o.playerResponse);
+            } catch { /* leave it */ }
+            return o;
+          };
+          // Native-looking replacements, so the page's own checks see the originals.
+          const toStr = Function.prototype.toString, fakes = new WeakMap();
+          Function.prototype.toString = function () { return fakes.has(this) ? fakes.get(this) : toStr.call(this); };
+          fakes.set(Function.prototype.toString, toStr.call(toStr));
+          const swap = (obj, key, make) => { const orig = obj[key]; const f = make(orig); fakes.set(f, toStr.call(orig)); obj[key] = f; };
+          let ipr;
+          try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => ipr, set: v => { ipr = prune(v); } }); } catch { /* defined already */ }
+          swap(JSON, 'parse', orig => function parse() { const r = orig.apply(this, arguments); return hasAds(r) ? prune(r) : r; });
+          swap(Response.prototype, 'json', orig => function json() { return orig.call(this).then(r => (hasAds(r) ? prune(r) : r)); });
+        }
+      });
+    } catch { /* older Electron */ }
+  }
+}
+
 // Standard mapping (Xbox layout).
 const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 const PRESS = {           // button -> action sent to the main process
@@ -241,7 +280,7 @@ function detectAd() {
     const label = yt.querySelector('.ytp-ad-duration-remaining, .ytp-ad-preview-text, .ytp-ad-text');
     const left = label ? seconds(label.textContent) : null;
     const v = yt.querySelector('video');
-    return { text: 'YouTube ad', remaining: left ?? (v && v.duration ? Math.round(v.duration - v.currentTime) : null) };
+    return { text: 'YouTube ad', remaining: left ?? (v && v.duration ? Math.round((v.duration - v.currentTime) / (v.playbackRate || 1)) : null) };
   }
   const roots = allRoots();
   for (const [labelSel, timeSel] of KNOWN_ADS) {
@@ -299,6 +338,40 @@ function watchAds() {
   if (key !== lastSent && (found || !adOn)) { lastSent = key; ipcRenderer.send('ad:state', report); }
   setTimeout(watchAds, 700);
 }
+
+// ---- YouTube: ads that get through ----
+// While an ad shows, it plays at 16× speed with no sound, and the Skip button is
+// pressed (with a real click, which YouTube requires) as soon as it appears.
+// The player's speed and sound setting go back to what they were when the ad ends.
+let ytSped = null; // { video, rate } while an ad is being sped up
+let ytSkipAt = 0;
+function ytAds() {
+  try {
+    const player = document.querySelector('.html5-video-player');
+    const ad = player && player.classList.contains('ad-showing');
+    const v = player && player.querySelector('video');
+    if (ad && v) {
+      if (!ytSped) ytSped = { video: v, rate: v.playbackRate === 16 ? 1 : v.playbackRate, muted: v.muted };
+      if (v.playbackRate !== 16) v.playbackRate = 16;
+      v.muted = true;
+      const skip = [...player.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button, button[id^="skip-button"], .videoAdUiSkipButton')]
+        .find(b => { const r = b.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).display !== 'none'; });
+      if (skip && Date.now() - ytSkipAt > 1200) {
+        ytSkipAt = Date.now();
+        const r = skip.getBoundingClientRect();
+        ipcRenderer.send('ad:skip', Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+      }
+    } else if (ytSped) {
+      const { video, rate, muted } = ytSped;
+      ytSped = null;
+      if (video.isConnected) { video.playbackRate = rate || 1; video.muted = Boolean(muted); }
+    }
+    // Banner ads over the picture: closed.
+    for (const b of document.querySelectorAll('.ytp-ad-overlay-close-button, .ytp-ad-overlay-close-container button')) b.click();
+  } catch { /* try again next time */ }
+  setTimeout(ytAds, 400);
+}
+if (IS_YOUTUBE) ipcRenderer.invoke('ad:config').then(cfg => { if (cfg && (cfg.enabled || cfg.ytAdFree)) setTimeout(ytAds, 800); }).catch(() => {});
 
 ipcRenderer.invoke('ad:config').then(cfg => {
   if (!cfg || !cfg.enabled) return;

@@ -242,3 +242,4 @@ kbd { display: inline-flex; align-items: center; height: 2rem; padding: 0 var(--
 .btn-row .spacer { flex: 1; }
 .danger-text { color: var(--danger, #E07A6E); }
 .sort-label { color: var(--text-3); font-size: var(--fs-sm); letter-spacing: 0.08em; text-transform: uppercase; }
+.profiles-actions { justify-content: center; }

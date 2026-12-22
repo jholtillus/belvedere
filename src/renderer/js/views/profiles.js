@@ -34,6 +34,9 @@ export async function render(el) {
       h('button.profile-tile', { 'data-nav': '', type: 'button', 'data-nav-autofocus': i === 0 ? '' : null, on: { click: () => choose(p) } },
         avatar(p),
         h('span.name', p.name, p.hasPin ? icon('lock') : null)))),
-    btn('Manage profiles', { cls: 'ghost', icon: icon('settings'), onClick: () => router.go('settings', { section: 'profiles' }) })
+    h('div.btn-row.profiles-actions', { 'data-nav-group': '' },
+      btn('Manage profiles', { cls: 'ghost', icon: icon('settings'), onClick: () => router.go('settings', { section: 'profiles' }) }),
+      // Leave without choosing a profile (no PIN needed).
+      btn('Close Belvedere', { cls: 'ghost', icon: icon('power'), onClick: () => api.app.quit() }))
   );
 }

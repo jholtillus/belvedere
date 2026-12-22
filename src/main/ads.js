@@ -253,7 +253,7 @@ function update(wc, report) {
 }
 
 // ---------- Full screen for players that start inside the page ----------
-const AUTO_FULLSCREEN = new Set(['disney', 'pluto', 'tubi']);
+const AUTO_FULLSCREEN = new Set(['disney', 'pluto', 'tubi', 'youtube']);
 // The player's own full-screen button if there is one (in shadow roots too), else
 // the player itself: the largest box around the video that is still about its size.
 const FULLSCREEN = `(() => {
@@ -340,7 +340,17 @@ function noteManual() {
 function init({ isServiceWc, serviceIdOf, playbackWindow }) {
   isService = isServiceWc; serviceOf = serviceIdOf; currentWindow = playbackWindow;
   ipcMain.on('ad:state', (event, report) => { if (isService(event.sender)) update(event.sender, report); });
-  ipcMain.handle('ad:config', event => ({ enabled: isService(event.sender) && enabled(), autoFullscreen: AUTO_FULLSCREEN.has(serviceOf(event.sender)) }));
+  const ytAdFree = wc => isService(wc) && serviceOf(wc) === 'youtube' && Boolean(((store.get('streaming') || {}).adReduction || {}).youtube);
+  ipcMain.handle('ad:config', event => ({ enabled: isService(event.sender) && enabled(), autoFullscreen: AUTO_FULLSCREEN.has(serviceOf(event.sender)), ytAdFree: ytAdFree(event.sender) }));
+  ipcMain.on('svc:ytAdFree', event => { event.returnValue = ytAdFree(event.sender); });
+  // YouTube's Skip button, pressed with a real click (the page ignores scripted ones).
+  ipcMain.on('ad:skip', (event, x, y) => {
+    const wc = event.sender;
+    if (!isService(wc) || serviceOf(wc) !== 'youtube' || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    wc.sendInputEvent({ type: 'mouseMove', x, y });
+    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    setTimeout(() => { if (!wc.isDestroyed()) wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); }, 40);
+  });
   ipcMain.on('svc:fullscreen', event => {
     if (!isService(event.sender) || !AUTO_FULLSCREEN.has(serviceOf(event.sender))) return;
     event.sender.executeJavaScript(FULLSCREEN, true).catch(() => {}); // as a user gesture, which full screen needs

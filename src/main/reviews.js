@@ -144,6 +144,23 @@ async function lookup(sourceId, item) {
   return result;
 }
 
+// A link to one of Belvedere's streaming services (from a where-to-watch page):
+// opened in that service's own window, with its sign-in, rather than in the panel.
+function serviceFor(u) {
+  try {
+    const host = new URL(u).hostname;
+    const svc = services.SERVICES.find(s => s.domain && (host === s.domain || host.endsWith('.' + s.domain)));
+    return svc ? svc.id : null;
+  } catch { return null; }
+}
+const handOff = (e, url) => {
+  const id = serviceFor(url);
+  if (!id) return false;
+  if (e) e.preventDefault();
+  notify({ type: 'service', id, url });
+  return true;
+};
+
 const safeUrl = u => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
 // The page measures in its own (zoomed) pixels; the panel is placed in the window's.
 const cleanBounds = b => {
@@ -156,8 +173,9 @@ function createView() {
   view = new WebContentsView({ webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true, preload: services.PRELOAD } });
   view.setBackgroundColor('#171E2A');
   const wc = view.webContents;
-  wc.setWindowOpenHandler(({ url }) => { if (safeUrl(url)) wc.loadURL(url); return { action: 'deny' }; });
-  wc.on('will-navigate', (e, url) => { if (!safeUrl(url)) e.preventDefault(); });
+  wc.setWindowOpenHandler(({ url }) => { if (!handOff(null, url) && safeUrl(url)) wc.loadURL(url); return { action: 'deny' }; });
+  wc.on('will-navigate', (e, url) => { if (!safeUrl(url)) e.preventDefault(); else handOff(e, url); });
+  wc.on('will-redirect', (e, url) => { if (!safeUrl(url)) e.preventDefault(); else handOff(e, url); }); // where-to-watch links pass through a redirect
   wc.on('did-start-loading', () => notify({ type: 'loading' }));
   wc.on('did-stop-loading', () => notify({ type: 'loaded', url: wc.getURL(), canGoBack: wc.navigationHistory.canGoBack() }));
   wc.on('before-input-event', (event, input) => {

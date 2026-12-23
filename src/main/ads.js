@@ -53,7 +53,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
   .np-credit { margin-top: .8vh; font-size: .8vw; color: #6f685c; }
   @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 </style></head><body><div class="box"><div class="label" id="l">Ad</div><div class="time none" id="t">Ad break</div>
-<div class="sub" id="s">Picture and sound return when it ends · any button to show it</div></div>
+</div>
 <div class="np" id="np"><div class="np-head"><b>♪</b>Now playing</div><div class="np-lane"><span class="np-text" id="npt"></span></div><div class="np-credit" id="npc"></div></div>
 <audio id="a" preload="auto"></audio>
 <script>

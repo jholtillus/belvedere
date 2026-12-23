@@ -7,7 +7,7 @@ import { openDiscEditor, openDiscList } from '../components/disc-editor.js';
 import { artwork } from '../components/card.js';
 import { pinPrompt, toast, openOverlay } from '../core/ui.js';
 import { openService } from './services.js';
-import { reviewButtons } from '../components/reviews.js';
+import { reviewButtons, openPage } from '../components/reviews.js';
 import { matureGate, gateKeys, noteGranted } from '../core/gate.js';
 import { setRating } from '../components/rating.js';
 import { choice } from '../components/controls.js';
@@ -136,7 +136,7 @@ async function streamDetails(el, item) {
           listButton(item),
           hideButton(item),
           rentals(d).length ? btn(`Rent or buy (${rentals(d).length})`, { cls: 'ghost lg', icon: icon('menu'), onClick: () => rentalMenu(d) }) : null,
-          d.justWatchLink ? btn('All options', { cls: 'ghost lg', icon: icon('external'), onClick: () => api.app.openExternal(d.justWatchLink) }) : null)
+          d.justWatchLink ? btn('All options', { cls: 'ghost lg', icon: icon('globe'), onClick: () => openPage({ url: d.justWatchLink, title: d.title, kicker: 'Where to watch' }) }) : null)
       : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } },
           h('div.lock-note', icon('lock'), `Rated ${d.rating || 'unrated'}, which is above this profile’s limit.`),
           h('div.btn-row', btn('Unlock with PIN', { cls: 'lg', icon: icon('unlock'), attrs: { 'data-nav-autofocus': '' }, onClick: async () => { if (await unlock(d)) { allowed = true; el.replaceChildren(); paint(); } } }),

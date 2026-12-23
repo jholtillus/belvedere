@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld('belvedere', {
   setup: { status: () => call('setup:status'), complete: () => call('setup:complete') },
   power: { keepAwake: on => call('power:keepAwake', on) },
   backup: { export: () => call('backup:export'), import: () => call('backup:import') },
-  display: { list: () => call('display:list'), choose: id => call('display:choose', id) },
+  display: { list: () => call('display:list'), choose: id => call('display:choose', id), size: () => call('display:size'), setSize: v => call('display:setSize', v) },
   settings: { get: () => call('settings:get'), set: (k, v) => call('settings:set', k, v), setDevice: d => call('settings:setDevice', d) },
   updates: {
     status: () => call('updates:status'), check: () => call('updates:check'), download: () => call('updates:download'),

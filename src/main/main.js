@@ -364,6 +364,8 @@ function registerIpc() {
     return device;
   });
   handle('display:list', () => require('./displays').list(win));
+  handle('display:size', () => require('./displays').sizeInfo(win));
+  handle('display:setSize', v => { requireAdmin(); return require('./displays').setSize(v, win); });
   handle('display:choose', id => { requireAdmin(); return require('./displays').choose(id, win); });
   handle('settings:set', (key, value) => { requireAdmin(); if (!['remote', 'display', 'updates'].includes(key)) throw new Error('BAD_KEY'); return store.set(key, value); });
 

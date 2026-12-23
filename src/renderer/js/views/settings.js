@@ -397,7 +397,13 @@ async function displaySection(body, repaint) {
     catch (e) { toast(errMsg(e), { error: true }); }
     repaint();
   })));
+  // Interface size: larger on a 4K screen by default.
+  const size = await api.display.size().catch(() => ({ value: 'auto', sizes: [1, 1.25, 1.5, 1.75, 2], auto: 1 }));
+  const sizeChips = h('div.chip-set', { 'data-nav-group': '' },
+    chip(`Automatic (${Math.round(size.auto * 100)}%)`, size.value === 'auto', async () => { try { await api.display.setSize('auto'); } catch (e) { toast(errMsg(e), { error: true }); } repaint(); }),
+    ...size.sizes.map(v => chip(`${Math.round(v * 100)}%`, size.value === v, async () => { try { await api.display.setSize(v); } catch (e) { toast(errMsg(e), { error: true }); } repaint(); })));
   body.append(panel('Display', null, h('div.list',
+    listRow('Interface size', 'How large menus, titles and text appear. Automatic makes everything 50% larger on a 4K screen, for the sofa. Streaming services keep their own size.', sizeChips),
     screens.length > 1 ? listRow('Open on', 'The screen Belvedere opens on. It moves there now, and opens there from now on (or on the main screen while that one isn’t connected).', screenChips) : null,
     listRow('Start with Windows', 'Opens Belvedere when you sign in to the PC, for a console-like setup.', toggle(startup, async v => { try { await api.app.setStartup(v); } catch (e) { toast(errMsg(e), { error: true }); } }, 'Start with Windows')),
     listRow('Start in full screen', 'Recommended for TVs.', toggle(s.display.startFullscreen, v => set({ startFullscreen: v }), 'Start full screen')),

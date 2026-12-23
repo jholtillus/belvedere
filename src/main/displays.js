@@ -44,6 +44,7 @@ function moveTo(win, display, fullscreen = win.isFullScreen()) {
     // the old screen's scaling on the first call.
     win.setBounds(b); win.setBounds(b);
     if (fullscreen) win.setFullScreen(true);
+    applyZoom(win);
   };
   if (!win.isFullScreen()) { place(); return Promise.resolve(); }
   return new Promise(resolve => {
@@ -72,12 +73,45 @@ function choose(id, win) {
   return moveTo(win, d || screen.getPrimaryDisplay()).then(() => list(win));
 }
 
+// ---------- Interface size ----------
+// "auto": 150% on a 4K screen (for reading from the sofa), 100% elsewhere; or a
+// fixed size chosen in Settings → Display. Applies to Belvedere's own pages only,
+// not to the streaming services.
+const SIZES = [1, 1.25, 1.5, 1.75, 2];
+const autoZoom = display => (pixels(display).width >= 3200 ? 1.5 : 1);
+function zoomFor(win) {
+  const want = (store.get('display') || {}).uiScale;
+  if (SIZES.includes(Number(want))) return Number(want);
+  return autoZoom(screen.getDisplayMatching(win.getBounds()));
+}
+function applyZoom(win) {
+  if (!win || win.isDestroyed()) return;
+  const z = zoomFor(win);
+  if (Math.abs(win.webContents.getZoomFactor() - z) > 0.001) win.webContents.setZoomFactor(z);
+}
+function setSize(value, win) {
+  const v = value === 'auto' ? 'auto' : Number(value);
+  if (v !== 'auto' && !SIZES.includes(v)) throw new Error('BAD_SIZE');
+  store.update('display', s => ({ ...s, uiScale: v }));
+  applyZoom(win);
+  return sizeInfo(win);
+}
+const sizeInfo = win => ({ value: (store.get('display') || {}).uiScale || 'auto', sizes: SIZES, auto: win && !win.isDestroyed() ? autoZoom(screen.getDisplayMatching(win.getBounds())) : 1 });
+
 // Follows the chosen screen when it is connected while Belvedere is open.
 function watch(getWin) {
+  // The interface size follows the screen the window is on (it can be dragged across).
+  const w = getWin();
+  if (w) {
+    w.webContents.on('did-finish-load', () => applyZoom(w));
+    w.webContents.on('zoom-changed', () => setTimeout(() => applyZoom(w), 0)); // Ctrl+wheel: keep the chosen size
+    w.on('moved', () => applyZoom(w));
+    w.on('enter-full-screen', () => applyZoom(w));
+  }
   screen.on('display-added', () => setTimeout(() => {
     const win = getWin(), d = chosen();
     if (win && !win.isDestroyed() && d && screen.getDisplayMatching(win.getBounds()).id !== d.id) moveTo(win, d);
   }, 1500));
 }
 
-module.exports = { target, boundsOn, moveTo, list, choose, watch };
+module.exports = { target, boundsOn, moveTo, list, choose, watch, applyZoom, setSize, sizeInfo };

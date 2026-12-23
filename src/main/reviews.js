@@ -145,7 +145,11 @@ async function lookup(sourceId, item) {
 }
 
 const safeUrl = u => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
-const cleanBounds = b => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.max(1, Math.round(b.width)), height: Math.max(1, Math.round(b.height)) });
+// The page measures in its own (zoomed) pixels; the panel is placed in the window's.
+const cleanBounds = b => {
+  const z = host && !host.isDestroyed() ? host.webContents.getZoomFactor() || 1 : 1;
+  return { x: Math.round(b.x * z), y: Math.round(b.y * z), width: Math.max(1, Math.round(b.width * z)), height: Math.max(1, Math.round(b.height * z)) };
+};
 
 function createView() {
   const ses = reviewSession();

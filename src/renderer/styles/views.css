@@ -243,3 +243,11 @@ kbd { display: inline-flex; align-items: center; height: 2rem; padding: 0 var(--
 .danger-text { color: var(--danger, #E07A6E); }
 .sort-label { color: var(--text-3); font-size: var(--fs-sm); letter-spacing: 0.08em; text-transform: uppercase; }
 .profiles-actions { justify-content: center; }
+/* Home banner: fades between titles. */
+.hero-bg { transition: opacity .9s ease; }
+.hero-body { transition: opacity .35s ease, transform .35s ease; }
+.hero-body.is-changing { opacity: 0; transform: translateY(.4rem); }
+.hero-dots { position: absolute; right: var(--gutter); bottom: var(--s-5); display: flex; gap: var(--s-2); }
+.hero-dots span { width: .5rem; height: .5rem; border-radius: 50%; background: rgba(242, 234, 219, .28); transition: background .3s, transform .3s; }
+.hero-dots span.is-on { background: var(--accent); transform: scale(1.25); }
+html.reduce-motion .hero-bg, html.reduce-motion .hero-body { transition: none; }

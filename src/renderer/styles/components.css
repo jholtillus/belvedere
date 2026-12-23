@@ -321,3 +321,4 @@
 .yt-note { color: var(--text-3); margin-top: var(--s-5); }
 .yt-later-slot { display: none; }
 .yt-channel-row .yt-avatar { width: 2.75rem; height: 2.75rem; }
+.genre-match { margin-bottom: var(--s-3); }

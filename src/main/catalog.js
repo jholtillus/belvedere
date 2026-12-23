@@ -97,7 +97,8 @@ async function discover(filters = {}) {
     with_watch_providers: providerIds.join('|'),
     with_watch_monetization_types: (filters.monetization || []).map(m => MONETIZATION[m]).filter(Boolean).join('|'),
     // Kids: the chosen genres, else the family and children's genres (checked again below).
-    with_genres: (filters.genres || []).length ? filters.genres.join('|') : filters.kidsOnly ? KIDS_GENRES[type].join('|') : '',
+    // "|" any of the chosen genres; "," all of them (Only matches).
+    with_genres: (filters.genres || []).length ? filters.genres.join(filters.genreMatch === 'all' ? ',' : '|') : filters.kidsOnly ? KIDS_GENRES[type].join('|') : '',
     without_genres: filters.kidsOnly ? NOT_FOR_KIDS[type].join(',') : undefined,
     [`${dateKey}.gte`]: filters.yearFrom ? `${filters.yearFrom}-01-01` : undefined,
     [`${dateKey}.lte`]: filters.yearTo ? `${filters.yearTo}-12-31` : undefined,

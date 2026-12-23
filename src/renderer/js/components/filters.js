@@ -15,7 +15,7 @@ export const PRICE = [['subscription', 'Subscription'], ['free', 'Free'], ['ads'
 // Rentals and purchases cost extra, so they are off by default and kept behind their own menu.
 export const PAID = [['rent', 'Rent'], ['buy', 'Buy']];
 // Discover's sort orders. Random reshuffles each time it is chosen.
-export const SORTS = [['vote_average.desc', 'Highest rated'], ['vote_average.asc', 'Lowest rated'], ['primary_release_date.desc', 'Newest'], ['primary_release_date.asc', 'Oldest'], ['random', 'Random']];
+export const SORTS = [['vote_average.desc', 'Highest rated'], ['vote_average.asc', 'Lowest rated'], ['primary_release_date.desc', 'Newest'], ['primary_release_date.asc', 'Oldest'], ['random', 'Randomize']];
 
 // Discover starts family-friendly: movies up to PG-13 and shows up to TV-14,
 // until "Any" is chosen under Age rating. A profile with a stricter limit keeps it.
@@ -28,7 +28,7 @@ export function familyCap(type) {
 }
 
 export function defaultFilters(type = 'movie') {
-  return { type, physical: true, services: [], monetization: [...INCLUDED], genres: [], yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: familyCap(type), sort: 'vote_average.desc' };
+  return { type, physical: true, services: [], monetization: [...INCLUDED], genres: [], genreMatch: 'any', yearFrom: null, yearTo: null, minScore: 0, maxRuntime: null, certificationLte: familyCap(type), sort: 'vote_average.desc' };
 }
 
 export function activeCount(f) {
@@ -63,7 +63,9 @@ export function openFilters(current, genres, onApply) {
     section('Price',
       h('div.chip-set', { 'data-nav-group': '' }, PRICE.map(([v, l]) => chip(l, f.monetization.includes(v), on => { f.monetization = toggleIn(f.monetization, v, on); }))),
       paidMenu),
+    // Anything from: a title in any of the chosen genres. Only matches: in every one of them.
     section('Genres',
+      h('div.genre-match', choice([['any', 'Anything from'], ['all', 'Only matches']], f.genreMatch === 'all' ? 'all' : 'any', v => { f.genreMatch = v; })),
       h('div.chip-set', { 'data-nav-group': '' }, genres.map(g => chip(g.name, f.genres.includes(g.id), on => { f.genres = toggleIn(f.genres, g.id, on); })))),
     section('Release year',
       h('div.filter-range', h('span', 'From'), stepper({ values: [null, ...YEARS], value: f.yearFrom, format: v => v || 'Any', onChange: v => { f.yearFrom = v; } })),

@@ -46,7 +46,7 @@ function shelfMatches(f, cap) {
   const max = cap ? scale.indexOf(cap) : -1;
   const list = physicalTitles()
     .filter(t => !t.unmatched && t.type === f.type)
-    .filter(t => !f.genres.length || f.genres.some(g => t.genreIds.includes(g)))
+    .filter(t => !f.genres.length || (f.genreMatch === 'all' ? f.genres.every(g => t.genreIds.includes(g)) : f.genres.some(g => t.genreIds.includes(g))))
     .filter(t => (!f.yearFrom || (t.year && t.year >= f.yearFrom)) && (!f.yearTo || (t.year && t.year <= f.yearTo)))
     .filter(t => !f.minScore || (t.score || 0) >= f.minScore)
     .filter(t => !f.maxRuntime || !t.runtime || t.runtime <= f.maxRuntime)
@@ -180,7 +180,7 @@ export async function render(el, params = {}) {
       }),
       h('span.spacer'),
       h('span.sort-label', 'Sort'),
-      // Choosing Random again shuffles again.
+      // Randomize: a new arrangement every time it is pressed, even when already chosen.
       choice(SORTS, f.sort, sort => apply({ ...f, sort, seed: sort === 'random' ? Math.floor(Math.random() * 2 ** 31) : f.seed })),
       filterBtn),
     serviceBar, status, results, footer);

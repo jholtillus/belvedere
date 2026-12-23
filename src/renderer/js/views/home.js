@@ -10,21 +10,56 @@ import * as router from '../core/router.js';
 
 const open = item => router.go('details', { item });
 
-function hero(item, kicker) {
-  const bg = item.backdrop
-    ? { backgroundImage: `url("${item.backdrop}")` }
-    : { background: `radial-gradient(120% 120% at 80% 10%, hsl(${200 + (hueFor(item.title) % 30)} 32% 24%), var(--bg) 70%)` };
+function heroContent(item, kicker) {
   const meta = [item.year, item.type === 'tv' ? 'Series' : 'Movie', item.score ? `★ ${item.score}` : null].filter(Boolean);
-  return h('section.hero', { 'data-scroll-top': '' },
-    h('div.hero-bg', { style: bg }),
-    h('div.hero-body',
-      h('span.hero-kicker', item.source === 'local' ? 'From your library' : kicker),
-      h('h1', item.title),
-      h('div.meta-line', meta.flatMap((m, i) => i ? [h('span.sep'), h('span', m)] : [h('span', m)])),
-      item.overview ? h('p', item.overview) : null,
-      h('div.btn-row',
-        btn(item.source === 'local' ? 'Play' : 'Watch', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => item.source === 'local' ? router.go('player', { item: item.episodes ? item.episodes[0] : item }) : open(item) }),
-        btn('Details', { cls: 'lg', icon: icon('info'), onClick: () => open(item) }))));
+  return [
+    h('span.hero-kicker', item.source === 'local' ? 'From your library' : kicker),
+    h('h1', item.title),
+    h('div.meta-line', meta.flatMap((m, i) => i ? [h('span.sep'), h('span', m)] : [h('span', m)])),
+    item.overview ? h('p', item.overview) : null,
+    h('div.btn-row', { 'data-nav-group': '' },
+      btn(item.source === 'local' ? 'Play' : 'Watch', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => item.source === 'local' ? router.go('player', { item: item.episodes ? item.episodes[0] : item }) : open(item) }),
+      btn('Details', { cls: 'lg', icon: icon('info'), onClick: () => open(item) }))
+  ].filter(Boolean);
+}
+const heroBg = item => item.backdrop
+  ? { backgroundImage: `url("${item.backdrop}")` }
+  : { background: `radial-gradient(120% 120% at 80% 10%, hsl(${200 + (hueFor(item.title) % 30)} 32% 24%), var(--bg) 70%)` };
+
+// The banner at the top of Home. It moves through new titles on your services and
+// titles on My List every few seconds, fading between them. It holds still while
+// one of its buttons is selected, so Watch always opens the title on show.
+const HERO_MS = 9000;
+function hero(slides) {
+  let i = 0;
+  const bgs = [h('div.hero-bg', { style: heroBg(slides[0].item) }), h('div.hero-bg', { style: { opacity: 0 } })];
+  const body = h('div.hero-body', heroContent(slides[0].item, slides[0].kicker));
+  const dots = slides.length > 1 ? h('div.hero-dots', { 'aria-hidden': 'true' }, slides.map((_, k) => h('span', { class: k ? '' : 'is-on' }))) : null;
+  const el = h('section.hero', { 'data-scroll-top': '' }, ...bgs, body, dots);
+  if (slides.length < 2) return el;
+  let front = 0;
+  const show = k => {
+    i = (k + slides.length) % slides.length;
+    const { item, kicker } = slides[i];
+    const back = 1 - front;
+    Object.assign(bgs[back].style, { backgroundImage: '', background: '' }, heroBg(item));
+    bgs[back].style.opacity = 1; bgs[front].style.opacity = 0; front = back;
+    body.classList.add('is-changing');
+    setTimeout(() => {
+      if (!el.isConnected) return;
+      const had = body.contains(document.activeElement);
+      body.replaceChildren(...heroContent(item, kicker));
+      if (had) body.querySelector('[data-nav]')?.focus({ preventScroll: true });
+      body.classList.remove('is-changing');
+    }, 350);
+    [...dots.children].forEach((d, n) => d.classList.toggle('is-on', n === i));
+  };
+  const timer = setInterval(() => {
+    if (!el.isConnected) { clearInterval(timer); return; }
+    if (body.contains(document.activeElement) || document.hidden) return; // holding still while chosen
+    show(i + 1);
+  }, HERO_MS);
+  return el;
 }
 
 function keyNotice() {
@@ -109,7 +144,14 @@ export async function render(el) {
     .filter(i => !i.episodes && state.progress[i.id] && state.progress[i.id].position > 30 && !state.progress[i.id].watched)
     .sort((a, b) => state.progress[b.id].updatedAt - state.progress[a.id].updatedAt));
   const recentFiles = shown([...local.filter(i => !i.offline)].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))).slice(0, 20);
-  const featured = newItems.find(t => t.backdrop) || genreItems.flat().find(t => t.backdrop && isAllowed(t) && !isHidden(t)) || continueWatching[0] || local[0];
+  // The banner: new titles on your services and titles saved to My List, in turn.
+  const NEW_KICKER = 'New on your services', SAVED_KICKER = 'From your saved titles';
+  const freshSlides = newItems.filter(t => t.backdrop).slice(0, 6).map(item => ({ item, kicker: NEW_KICKER }));
+  const savedSlides = shown(state.watchlist).filter(t => t.backdrop).slice(0, 6).map(item => ({ item, kicker: SAVED_KICKER }));
+  const slides = [];
+  for (let k = 0; k < Math.max(freshSlides.length, savedSlides.length); k++) slides.push(freshSlides[k], savedSlides[k]);
+  const fallback = genreItems.flat().find(t => t.backdrop && isAllowed(t) && !isHidden(t)) || continueWatching[0] || local[0];
+  const heroSlides = slides.filter(Boolean).length ? slides.filter(Boolean) : fallback ? [{ item: fallback, kicker: NEW_KICKER }] : [];
 
   const discover = (type, extra) => () => router.go('discover', { preset: { type, ...extra } });
   const label = g => g.type === 'tv' ? `Top rated ${g.genre[1]} shows` : `Top rated ${g.genre[1]} movies`;
@@ -117,7 +159,7 @@ export async function render(el) {
   // Name each card after a service the title is really on, a row at a time.
   queueMicrotask(async () => { for (const r of el.querySelectorAll('section.row')) { if (!el.isConnected) return; await labelCards(r); } });
   add(el,
-    featured ? hero(featured, 'New on your services') : null,
+    heroSlides.length ? hero(heroSlides) : null,
     !state.catalog.hasKey && window.belvedere ? keyNotice() : null,
     row('Continue watching', continueWatching, { onSelect: i => router.go('player', { item: i }) }),
     row('New to your services', newItems.slice(0, ROW_SIZE), { onSelect: open, more: discover('movie', { yearFrom: year - 1, sort: 'primary_release_date.desc' }) }),

@@ -191,6 +191,7 @@ export function createMock() {
       setMatching: on => { library.matchMetadata = on; return wait(true); }, rematch: () => wait(library), onProgress: () => () => {}
     },
     progress: { get: () => wait(progress), set: (k, v) => { progress[k] = { ...v, updatedAt: Date.now() }; return wait(true); } },
+    display: (() => { let pick = '2'; const list = () => [{ id: '1', number: 1, width: 1920, height: 1080, primary: true }, { id: '2', number: 2, width: 3840, height: 2160, primary: false }].map(d => ({ ...d, chosen: d.id === pick, current: d.id === pick })); return { list: () => wait(list()), choose: id => { pick = id; return wait(list()); } }; })(),
     youtube: (() => {
       const D = 864e5, now = Date.now();
       let channels = [

@@ -385,11 +385,20 @@ async function remoteSection(body, repaint) {
 }
 
 // ---------- Display ----------
-async function displaySection(body) {
+async function displaySection(body, repaint) {
   const s = await api.settings.get();
   const set = async patch => { try { s.display = await api.settings.set('display', { ...s.display, ...patch }); document.documentElement.classList.toggle('reduce-motion', Boolean(s.display.reduceMotion)); } catch (e) { toast(errMsg(e), { error: true }); } };
   const startup = await api.app.getStartup().catch(() => false);
+  // Which screen Belvedere opens on.
+  const screens = await api.display.list().catch(() => []);
+  const screenName = d => `Screen ${d.number} · ${d.width}×${d.height}${d.width >= 3800 ? ' (4K)' : ''}${d.primary ? ' · main' : ''}`;
+  const screenChips = h('div.chip-set', { 'data-nav-group': '' }, screens.map(d => chip(screenName(d), d.chosen, async () => {
+    try { await api.display.choose(d.id); toast(`Belvedere now opens on screen ${d.number}.`); }
+    catch (e) { toast(errMsg(e), { error: true }); }
+    repaint();
+  })));
   body.append(panel('Display', null, h('div.list',
+    screens.length > 1 ? listRow('Open on', 'The screen Belvedere opens on. It moves there now, and opens there from now on (or on the main screen while that one isn’t connected).', screenChips) : null,
     listRow('Start with Windows', 'Opens Belvedere when you sign in to the PC, for a console-like setup.', toggle(startup, async v => { try { await api.app.setStartup(v); } catch (e) { toast(errMsg(e), { error: true }); } }, 'Start with Windows')),
     listRow('Start in full screen', 'Recommended for TVs.', toggle(s.display.startFullscreen, v => set({ startFullscreen: v }), 'Start full screen')),
     listRow('Reduce motion', 'Turns off focus and page animations.', toggle(s.display.reduceMotion, v => set({ reduceMotion: v }), 'Reduce motion')),

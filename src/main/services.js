@@ -146,7 +146,10 @@ function openWindow(id, url, { fullscreen, parent }) {
   // Videos may start with sound (Tubi otherwise starts muted), and keep running
   // at full speed while the black screen covers them.
   const webPreferences = { partition, contextIsolation: true, sandbox: true, plugins: true, preload: PRELOAD, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false };
-  const win = new BrowserWindow({ parent, fullscreen, backgroundColor: '#0B0F15', autoHideMenuBar: true, show: false, webPreferences });
+  // On Belvedere's own screen, so full screen fills that screen.
+  const { screen } = require('electron');
+  const onScreen = parent && !parent.isDestroyed() ? require('./displays').boundsOn(screen.getDisplayMatching(parent.getBounds()), { width: 1400, height: 860 }) : {};
+  const win = new BrowserWindow({ parent, ...onScreen, fullscreen, backgroundColor: '#0B0F15', autoHideMenuBar: true, show: false, webPreferences });
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat || !keyHandler) return;
     if (Date.now() < ownKeysUntil) return; // a key Belvedere pressed for the remote or controller

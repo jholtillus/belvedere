@@ -77,14 +77,20 @@ function requireAdmin() {
 
 function createWindow() {
   const { startFullscreen } = store.get('display');
+  // On the screen chosen in Settings → Display (the main screen if none is, or it isn't connected).
+  const displays = require('./displays');
+  const screenFor = displays.target();
   win = new BrowserWindow({
-    width: 1600, height: 900, minWidth: 1100, minHeight: 680,
-    fullscreen: startFullscreen && !isDev,
+    ...displays.boundsOn(screenFor), minWidth: 1100, minHeight: 680,
     backgroundColor: '#0B0F15', autoHideMenuBar: true, show: false,
     title: 'Belvedere',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false }
   });
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    // Placed again before showing: the first placement can be scaled for the wrong screen.
+    displays.moveTo(win, screenFor, startFullscreen && !isDev).then(() => win.show());
+  });
+  displays.watch(() => win);
   // The interface never navigates away or opens windows itself; links go to the default browser.
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
@@ -357,6 +363,8 @@ function registerIpc() {
     store.update('remote', r => ({ ...r, device }));
     return device;
   });
+  handle('display:list', () => require('./displays').list(win));
+  handle('display:choose', id => { requireAdmin(); return require('./displays').choose(id, win); });
   handle('settings:set', (key, value) => { requireAdmin(); if (!['remote', 'display', 'updates'].includes(key)) throw new Error('BAD_KEY'); return store.set(key, value); });
 
   // Updates

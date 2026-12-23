@@ -32,9 +32,25 @@ export function current() {
   return a && a.hasAttribute && a.hasAttribute('data-nav') && scopeRoot().contains(a) ? a : null;
 }
 
+// The highlight is drawn for .is-focused, set here, rather than left to the
+// browser's :focus-visible: after a mouse click (the controller's cursor, or
+// pasting a channel link in Settings) the browser stops showing it for focus
+// moved by script, so the selection moved without a highlight.
+let marked = null;
+function mark(el) {
+  if (marked && marked !== el) marked.classList.remove('is-focused');
+  marked = el && document.body.classList.contains('using-remote') ? el : null;
+  if (marked) marked.classList.add('is-focused');
+}
+document.addEventListener('focusout', e => { if (e.target === marked) { marked.classList.remove('is-focused'); marked = null; } });
+document.addEventListener('focusin', e => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-nav')) mark(e.target); });
+// The remote or controller used again: highlight what is selected now.
+export function remoteUsed() { const a = document.activeElement; if (a && a.hasAttribute && a.hasAttribute('data-nav')) mark(a); }
+
 export function focus(el, { scroll = true } = {}) {
   if (!el) return;
   el.focus({ preventScroll: true });
+  if (document.activeElement === el) mark(el);
   const group = el.closest('[data-nav-group]');
   if (group) memory.set(group, el);
   if (scroll) reveal(el);

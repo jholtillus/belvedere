@@ -78,7 +78,7 @@ function isTextField(el) { return el && (el.tagName === 'INPUT' && !['checkbox',
 
 window.addEventListener('keydown', e => {
   if (learner) { e.preventDefault(); const r = learner; learner = null; r(e.key === 'Unidentified' ? e.code : e.key); return; }
-  document.body.classList.add('using-remote');
+  document.body.classList.add('using-remote'); focus.remoteUsed();
   // The PIN pad takes digits, Backspace and Delete itself (Backspace is otherwise Back).
   if (document.querySelector('[data-pin-pad]') && (/^\d$/.test(e.key) || e.key === 'Backspace' || e.key === 'Delete')) return;
   const action = actionFor(e.key, e.code);
@@ -94,7 +94,7 @@ window.addEventListener('keydown', e => {
   try { dispatch(action); } catch (err) { console.error(err); }
 }, true);
 
-window.addEventListener('mousemove', () => document.body.classList.remove('using-remote'), { passive: true });
+window.addEventListener('mousemove', () => { document.body.classList.remove('using-remote'); document.querySelectorAll('.is-focused').forEach(el => el.classList.remove('is-focused')); }, { passive: true });
 
 
 // ---- Gamepad (Xbox / generic "standard" mapping) ----
@@ -108,6 +108,7 @@ function padAction(i) {
   return null;
 }
 let polling = false;
+let away = false; // a streaming window had the controller
 // Animation frames stop while the window is covered (the black screen), so poll
 // on a timer then: the controller must still be able to lift it.
 const nextPoll = () => document.hidden ? setTimeout(() => poll(performance.now()), 16) : requestAnimationFrame(poll);
@@ -126,7 +127,24 @@ function readPads(t) {
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   if (!pads.length) return;
   // While a streaming window has focus, the controller belongs to that window.
-  if (!document.hasFocus()) { held.clear(); return; }
+  // Buttons still down when Belvedere gets it back (the Back that closed a YouTube
+  // video) are not new presses: they count only once let go and pressed again.
+  if (!document.hasFocus()) { held.clear(); away = true; return; }
+  if (away) {
+    away = false;
+    for (const pad of pads) {
+      pad.buttons.forEach((b, i) => {
+        if (!b.pressed) return;
+        rawHeld.add(`${pad.index}:${i}`);
+        const action = padAction(i) || PAD[i];
+        if (action) held.set(pad.index + action, Infinity);
+      });
+      const [x = 0, y = 0] = pad.axes;
+      if (x < -0.55) held.set(pad.index + 'left', Infinity); if (x > 0.55) held.set(pad.index + 'right', Infinity);
+      if (y < -0.55) held.set(pad.index + 'up', Infinity); if (y > 0.55) held.set(pad.index + 'down', Infinity);
+    }
+    return;
+  }
   for (const pad of pads) {
     const active = new Set();
     let learned = false;
@@ -155,7 +173,7 @@ function readPads(t) {
 
 
 function fire(action) {
-  document.body.classList.add('using-remote');
+  document.body.classList.add('using-remote'); focus.remoteUsed();
   for (const fn of listeners) fn({ key: `Gamepad ${action}`, code: 'gamepad', action });
   dispatch(action, 'gamepad');
 }

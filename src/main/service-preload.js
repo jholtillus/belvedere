@@ -371,6 +371,48 @@ function ytAds() {
   } catch { /* try again next time */ }
   setTimeout(ytAds, 400);
 }
+// ---- YouTube: a video page shows only the video, like an embedded player ----
+// On /watch the player fills the window and nothing else of the page shows:
+// no header, related videos, comments, end-screen suggestions, cards or pause
+// overlays, and the next video doesn't start by itself.
+const EMBED_CSS = `
+  html, body { background: #000 !important; overflow: hidden !important; }
+  body *:not(#movie_player):not(#movie_player *) { visibility: hidden !important; }
+  :has(#movie_player) { transform: none !important; contain: none !important; filter: none !important; will-change: auto !important; }
+  #movie_player { visibility: visible !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; z-index: 2147483000 !important; background: #000 !important; }
+  #movie_player .html5-video-container, #movie_player video.html5-main-video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; }
+  #movie_player video.html5-main-video { object-fit: contain !important; }
+  #movie_player .ytp-chrome-bottom { width: calc(100% - 24px) !important; left: 12px !important; }
+  #movie_player :is(.ytp-endscreen-content, .ytp-ce-element, .ytp-cards-teaser, .ytp-cards-button, .ytp-pause-overlay, .ytp-pause-overlay-container, .ytp-suggested-action, .ytp-featured-product, .iv-branding, .annotation, .ytp-paid-content-overlay, .ytp-chrome-top-buttons, .ytp-watch-later-button, .ytp-share-button, .ytp-miniplayer-button, .ytp-size-button, .ytp-remote-button, .ytp-pip-button, .ytp-autonav-endscreen-countdown-overlay, .ytp-autonav-endscreen-upnext-container, .ytp-videowall-still, .ytp-show-cards-title .ytp-title-channel, .ytp-impression-link, .ytp-youtube-button, .ytp-autonav-toggle-button-container, .ytp-button[data-tooltip-target-id="ytp-autonav-toggle-button"]) { display: none !important; }
+`;
+function ytEmbedMode() {
+  const on = location.pathname === '/watch' || location.pathname.startsWith('/live/');
+  let style = document.getElementById('__belvedere_embed');
+  if (on && !style && document.documentElement) {
+    style = document.createElement('style');
+    style.id = '__belvedere_embed';
+    style.textContent = EMBED_CSS;
+    document.documentElement.appendChild(style);
+    window.dispatchEvent(new Event('resize')); // the player measures itself again
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 600);
+  } else if (!on && style) style.remove();
+  if (on) {
+    // Autoplay of the next video off (once), and its countdown cancelled if it appears.
+    const toggle = document.querySelector('#movie_player .ytp-autonav-toggle-button[aria-checked="true"]');
+    if (toggle) toggle.click();
+    const cancel = document.querySelector('#movie_player .ytp-autonav-endscreen-upnext-cancel-button');
+    if (cancel && cancel.offsetParent !== null) cancel.click();
+    const player = document.getElementById('movie_player');
+    if (player && player.classList.contains('ytp-fullscreen') === false && window.__belvedereLastW !== innerWidth) { window.__belvedereLastW = innerWidth; window.dispatchEvent(new Event('resize')); }
+  }
+}
+if (IS_YOUTUBE) {
+  const tick = () => { try { ytEmbedMode(); } catch { /* next time */ } };
+  document.addEventListener('yt-navigate-finish', tick, true);
+  document.addEventListener('DOMContentLoaded', tick, { once: true });
+  setInterval(tick, 700);
+}
+
 if (IS_YOUTUBE) ipcRenderer.invoke('ad:config').then(cfg => { if (cfg && (cfg.enabled || cfg.ytAdFree)) setTimeout(ytAds, 800); }).catch(() => {});
 
 ipcRenderer.invoke('ad:config').then(cfg => {

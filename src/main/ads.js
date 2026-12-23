@@ -253,7 +253,8 @@ function update(wc, report) {
 }
 
 // ---------- Full screen for players that start inside the page ----------
-const AUTO_FULLSCREEN = new Set(['disney', 'pluto', 'tubi', 'youtube']);
+// YouTube fills the window by itself (its video page is shown like an embed: service-preload).
+const AUTO_FULLSCREEN = new Set(['disney', 'pluto', 'tubi']);
 // The player's own full-screen button if there is one (in shadow roots too), else
 // the player itself: the largest box around the video that is still about its size.
 const FULLSCREEN = `(() => {

@@ -33,9 +33,10 @@ const SYSTEMS = [
   {
     id: 'n64', name: 'Nintendo 64', full: 'Nintendo 64', folder: 'system_n64', color: '#1F7A3E',
     emulator: 'Project64', exe: path.join('Project64 3.0', 'Project64.exe'), ext: ['.z64'],
-    // Project64 draws the game at its own size inside its window, so stretching the
-    // window leaves it small in a corner: its own full screen (Alt+Enter) is used.
-    args: rom => [rom], modes: ['native', 'borderless'], fullscreen: 'native', hotkey: 'alt+enter', bare: true
+    // Project64's standard video plugin only goes full screen on the main screen, so
+    // its GLideN64 plugin (included with it) is used, set to draw at the size of
+    // Belvedere's screen, and the window is made frameless over that screen.
+    args: rom => [rom], modes: ['borderless', 'native'], fullscreen: 'borderless', hotkey: 'alt+enter', bare: true
   },
   {
     id: 'gba', name: 'Game Boy Advance', full: 'Game Boy Advance', folder: 'system_gba', color: '#5A3E9B',
@@ -46,16 +47,18 @@ const SYSTEMS = [
   {
     id: 'xbox', name: 'Xbox', full: 'Xbox', folder: 'system_xbox', color: '#107C10',
     emulator: 'xemu', exe: 'xemu.exe', ext: ['.xiso', '.iso'],
-    // xemu: -dvd_path puts the disc in the drive; its window is moved to Belvedere's
-    // screen and its own full screen (Ctrl+Alt+F) used: stretching its window left
-    // its picture as a dot in the middle.
-    args: rom => (rom ? ['-dvd_path', rom] : []), modes: ['native', 'borderless'], fullscreen: 'native', hotkey: 'ctrl+alt+f', bare: true
+    // xemu: -dvd_path puts the disc in the drive; -full-screen starts it full screen
+    // (on the main screen) and its window is then moved to Belvedere's screen, which
+    // it follows, staying full screen. No keys are pressed.
+    args: (rom, mode) => [...(mode === 'flag' ? ['-full-screen'] : []), ...(rom ? ['-dvd_path', rom] : [])], modes: ['flag', 'borderless', 'native'], fullscreen: 'flag', hotkey: 'ctrl+alt+f', bare: true
   }
 ];
 
 const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp'];
 const settings = () => ({ root: 'C:\\emulation', modes: {}, ...(store.get('games') || {}) });
-const modeFor = sys => { const m = settings().modes[sys.id]; return sys.modes.includes(m) ? m : sys.fullscreen; };
+const MODES_REV = 2; // N64 and Xbox defaults changed: their earlier saved choices are dropped once
+const savedModes = g => ((g.modesRev || 0) < MODES_REV ? (({ n64, xbox, ...rest }) => rest)(g.modes || {}) : (g.modes || {}));
+const modeFor = sys => { const m = savedModes(settings())[sys.id]; return sys.modes.includes(m) ? m : sys.fullscreen; };
 const idFor = file => crypto.createHash('sha1').update(file.toLowerCase()).digest('hex').slice(0, 16);
 
 // "Super Mario Bros. 3 (USA) (Rev 1) [!].nes" -> "Super Mario Bros. 3"
@@ -242,6 +245,14 @@ public static class BelvedereWin {
   }
   public static RECT Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
   public static bool Covers(IntPtr h, int x, int y, int w, int hh) { RECT r = Rect(h); return r.Left <= x && r.Top <= y && r.Right >= x + w && r.Bottom >= y + hh; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+  // A status bar along the bottom (Project64's) is kept just below the screen:
+  // the game is drawn above it.
+  static int StatusBarHeight(IntPtr h) {
+    IntPtr sb = FindWindowEx(h, IntPtr.Zero, "msctls_statusbar32", null);
+    if (sb == IntPtr.Zero || !IsWindowVisible(sb)) return 0;
+    RECT r = Rect(sb); return r.Bottom - r.Top;
+  }
   [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -253,6 +264,7 @@ public static class BelvedereWin {
     if (frameless != style) { SetLong(h, -16, (IntPtr)frameless); changed = true; }
     if (GetMenu(h) != IntPtr.Zero) { SetMenu(h, IntPtr.Zero); changed = true; }
     if (IsZoomed(h) || IsIconic(h)) ShowWindow(h, 9);
+    hh += StatusBarHeight(h);
     RECT r = Rect(h);
     if (changed || r.Left != x || r.Top != y || r.Right - r.Left != w || r.Bottom - r.Top != hh)
       SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0020 | 0x0040);
@@ -273,6 +285,8 @@ public static class BelvedereWin {
     return r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
   }
   public static void Front(IntPtr h) { SetForegroundWindow(h); }
+  // A full-screen window moved whole onto another screen (no style changes).
+  public static void Move(IntPtr h, int x, int y, int w, int hh) { SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0004 | 0x0040); }
   public static void Press(string keys) {
     byte[] vks = Array.ConvertAll(keys.Split(','), s => Convert.ToByte(s, 16));
     foreach (byte k in vks) { keybd_event(k, 0, 0, UIntPtr.Zero); Thread.Sleep(30); }
@@ -303,6 +317,18 @@ if ($Mode -eq 'borderless') {
   Start-Sleep -Milliseconds 500
   [BelvedereWin]::Front($h)
   if ($Keys) { [BelvedereWin]::Press($Keys) }
+} elseif ($Mode -eq 'move') {
+  # Started full screen on the main screen by its own option: wait for that, then
+  # move the full-screen window onto Belvedere's screen.
+  for ($i = 0; $i -lt 40 -and -not [BelvedereWin]::FullOnOwnScreen($h); $i++) { Start-Sleep -Milliseconds 300; $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n } }
+  Start-Sleep -Milliseconds 500
+  for ($i = 0; $i -lt 10; $i++) {
+    $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
+    if ([BelvedereWin]::Covers($h, $X, $Y, $W, $H)) { break }
+    [BelvedereWin]::Move($h, $X, $Y, $W, $H)
+    Start-Sleep -Milliseconds 700
+  }
+  [BelvedereWin]::Front($h)
 } else {
   [BelvedereWin]::Front($h)
 }
@@ -360,7 +386,8 @@ function stopQuitWatch() { if (quitWatcher) { try { quitWatcher.kill(); } catch 
 
 // FCEUX (Qt): its menu bar hides itself in full screen when its "auto-hide menu
 // in full screen" option is on; it is turned on in its settings file.
-function prepare(sys, exe) {
+function prepare(sys, exe, mode) {
+  if (sys.id === 'n64' && mode === 'borderless') return prepareProject64(exe);
   if (sys.id !== 'nes' || !/qfceux/i.test(path.basename(exe))) return;
   const os = require('os');
   const dirs = [process.env.FCEUX_HOME && path.join(process.env.FCEUX_HOME, '.fceux'), path.dirname(exe), path.dirname(path.dirname(exe)), path.join(os.homedir(), '.fceux'), process.env.APPDATA && path.join(process.env.APPDATA, 'fceux'), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'fceux')].filter(Boolean);
@@ -376,6 +403,68 @@ function prepare(sys, exe) {
   }
 }
 
+// Sets a key in one section of an INI file's text (added if missing).
+function iniSet(text, section, key, value) {
+  const nl = text.includes('\r\n') || !text.trim() ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  let start = lines.findIndex(l => l.trim().toLowerCase() === `[${section}]`.toLowerCase());
+  if (start < 0) { if (lines.length && lines[lines.length - 1] === '') lines.pop(); lines.push(`[${section}]`, `${key}=${value}`, ''); return lines.join(nl); }
+  let end = start + 1;
+  while (end < lines.length && !/^\s*\[/.test(lines[end])) end++;
+  const want = key.toLowerCase();
+  for (let i = start + 1; i < end; i++) {
+    const m = /^([^=]+)=/.exec(lines[i]);
+    if (m && m[1].trim().toLowerCase() === want) { lines[i] = `${m[1]}=${value}`; return lines.join(nl); }
+  }
+  let at = end; while (at > start + 1 && lines[at - 1].trim() === '') at--;
+  lines.splice(at, 0, `${key}=${value}`);
+  return lines.join(nl);
+}
+function iniGet(text, section, key) {
+  let inSection = false;
+  for (const l of text.split(/\r?\n/)) {
+    const sec = /^\s*\[(.*)\]\s*$/.exec(l);
+    if (sec) { inSection = sec[1].trim().toLowerCase() === section.toLowerCase(); continue; }
+    const m = inSection && /^([^=]+)=(.*)$/.exec(l);
+    if (m && m[1].trim().toLowerCase() === key.toLowerCase()) return m[2].trim();
+  }
+  return null;
+}
+function editFile(file, fn) {
+  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const next = fn(text);
+  if (next !== text) fs.writeFileSync(file, next);
+}
+
+// Project64: its GLideN64 video plugin draws at the size of Belvedere's screen in a
+// window (Belvedere then makes the window frameless over that screen); its own
+// full screen, which is on the main screen only, is turned off.
+function prepareProject64(exe) {
+  const dir = path.dirname(exe);
+  const glDir = path.join(dir, 'Plugin', 'GFX', 'GLideN64');
+  let dll = null;
+  try { dll = fs.readdirSync(glDir).find(f => /^GLideN64.*\.dll$/i.test(f)); } catch { /* not included */ }
+  const cfg = path.join(dir, 'Config', 'Project64.cfg');
+  try {
+    editFile(cfg, t => {
+      let n = iniSet(t, 'Settings', 'Auto Full Screen', '0');
+      if (dll) n = iniSet(n, 'Plugin', 'Graphics Dll', `GFX\\GLideN64\\${dll}`);
+      return n;
+    });
+  } catch (e) { log.warn(`games: Project64 settings: ${e.message}`); }
+  if (!dll) { log.warn('games: GLideN64 not found with Project64'); return; }
+  // GLideN64.ini sits with the plugin. Without one, GLideN64 takes up settings left
+  // in [General] (as from its older versions) and fills in the rest itself.
+  const ini = path.join(glDir, 'GLideN64.ini');
+  const r = targetRect();
+  try {
+    editFile(ini, t => {
+      const profile = t.trim() ? (iniGet(t, 'General', 'profile') || 'User') : 'General';
+      return iniSet(iniSet(t, profile, 'video\\windowedWidth', String(r.width)), profile, 'video\\windowedHeight', String(r.height));
+    });
+  } catch (e) { log.warn(`games: GLideN64 settings: ${e.message}`); }
+}
+
 // Virtual-key codes for the full-screen hotkeys (left-hand modifiers: xemu checks for them).
 const VK = { ctrl: 'A2', alt: 'A4', shift: 'A0', enter: '0D', f: '46' };
 const vkList = hotkey => (hotkey || '').split('+').map(k => VK[k]).filter(Boolean).join(',');
@@ -384,11 +473,17 @@ let running = null; // { child, system, title, startedAt }
 let notify = () => {}; // (payload, channel = 'games:state')
 let getWin = () => null;
 
-function placeWindow(child, sys, mode) {
-  if (process.platform !== 'win32' || mode === 'flag') return;
+// Belvedere's screen, in physical pixels.
+function targetRect() {
   const win = getWin();
   const display = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
-  const r = screen.dipToScreenRect(win && !win.isDestroyed() ? win : null, display.bounds);
+  return screen.dipToScreenRect(win && !win.isDestroyed() ? win : null, display.bounds);
+}
+
+function placeWindow(child, sys, mode) {
+  if (process.platform !== 'win32') return;
+  const r = targetRect();
+  if (mode === 'flag') mode = 'move';
   const script = path.join(app.getPath('userData'), 'games-window.ps1');
   try { fs.writeFileSync(script, PLACE_PS1); } catch (e) { log.warn(`games: helper not written: ${e.message}`); return; }
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
@@ -408,7 +503,7 @@ async function launch(systemId, gameId) {
   if (!game && !sys.bare) throw Object.assign(new Error(`${sys.emulator} needs a game to start.`), { code: 'NEEDS_GAME' });
   const mode = modeFor(sys);
   const args = game ? sys.args(game.path, mode) : [];
-  try { prepare(sys, info.exe); } catch { /* the emulator starts all the same */ }
+  try { prepare(sys, info.exe, mode); } catch { /* the emulator starts all the same */ }
   const child = spawn(info.exe, args, { cwd: path.dirname(info.exe), stdio: 'ignore', windowsHide: false });
   running = { child, system: sys.id, title: game ? game.title : sys.emulator, startedAt: Date.now() };
   notify({ running: true, system: sys.id, title: running.title });
@@ -445,7 +540,7 @@ function setRoot(root) {
 function setMode(systemId, mode) {
   const sys = SYSTEMS.find(s => s.id === systemId);
   if (!sys || !sys.modes.includes(mode)) throw new Error('BAD_MODE');
-  store.update('games', g => ({ ...(g || {}), modes: { ...((g && g.modes) || {}), [systemId]: mode } }));
+  store.update('games', g => ({ ...(g || {}), modesRev: MODES_REV, modes: { ...savedModes(g || {}), [systemId]: mode } }));
   return scan();
 }
 

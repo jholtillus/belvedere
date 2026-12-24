@@ -61,7 +61,7 @@ function actionFor(key, code) {
 export function dispatch(action, source = 'key') {
   const q = quickApi();
   const sync = st => { if (st && typeof st === 'object') quickState = st; };
-  if (q && QUICK.has(action)) { q.press(action).then(sync, () => {}); return true; }
+  if (q && QUICK.has(action)) { if (gameRunning || Date.now() < quickQuietUntil) return true; q.press(action).then(sync, () => {}); return true; }
   // A press that only lifts the black screen; the answer also corrects a stale state.
   if (q && quickState.blackout) { q.press('lift').then(sync, () => {}); return true; }
   for (let i = handlers.length - 1; i >= 0; i--) {
@@ -112,7 +112,14 @@ let away = false; // a streaming window had the controller
 // While a game is running (its emulator in front), holding View + Menu + LB + RB
 // for a second quits it.
 let gameRunning = false, comboSince = null;
-if (api.games && api.games.onState) api.games.onState(st => { gameRunning = Boolean(st && st.running); comboSince = null; });
+// The quit combination includes LB and RB, which can be set to Mute or the
+// black screen: those wait a few seconds after a game ends.
+let quickQuietUntil = 0;
+if (api.games && api.games.onState) api.games.onState(st => {
+  const was = gameRunning;
+  gameRunning = Boolean(st && st.running); comboSince = null;
+  if (was && !gameRunning) quickQuietUntil = Date.now() + 4000;
+});
 function quitCombo(pads, t) {
   if (!gameRunning) return;
   // View 8, Menu 9, LB 4, RB 5 (the main process also watches for this, through XInput)

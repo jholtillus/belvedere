@@ -65,7 +65,7 @@ function rotateBackdrop(el, pics) {
 export async function startGame(system, gameId, label) {
   try {
     await api.games.launch(system, gameId);
-    toast(`Starting ${label}. Hold View + Menu on the controller to quit.`);
+    toast(`Starting ${label}. Hold View + Menu + LB + RB on the controller to quit.`);
   } catch (e) { toast(e.message || 'The game couldn’t start.', { error: true }); }
 }
 

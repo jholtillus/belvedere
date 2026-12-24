@@ -535,7 +535,7 @@ const YT_ERRORS = {
   YT_ALREADY: 'That channel is already on the list.',
   YT_OFFLINE: 'YouTube couldn’t be reached. Check the connection and try again.'
 };
-const MODE_LABEL = { borderless: 'Fill the screen (frameless window)', native: 'Emulator’s own full screen', flag: 'Emulator’s own full screen' };
+const MODE_LABEL = { borderless: 'Fill the screen (frameless window)', native: 'Emulator’s own full screen', flag: 'Emulator’s own full screen, from the start' };
 async function gamesSection(body, repaint) {
   const [st, systems] = await Promise.all([api.games.status().catch(() => ({ root: 'C:\\emulation' })), api.games.list({ refresh: true }).catch(() => [])]);
   const act = fn => async () => { try { await fn(); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } };
@@ -551,7 +551,7 @@ async function gamesSection(body, repaint) {
   body.append(
     panel('Game information (IGDB)', 'Box art, descriptions, release years and genres come from IGDB, using a Twitch application’s Client ID and Client Secret (dev.twitch.tv → Your Console → Applications). They stay on this PC.',
       h('div.btn-row', { 'data-nav-group': '' }, idField, secretField, btn('Save and test', { cls: 'accent', icon: icon('check'), onClick: saveKeys })), keyResult),
-    panel('Games folder', 'One folder holds a folder per system: system_nes, system_n64, system_gba and system_xbox, each with its emulator and its games (sub-folders too). Box art: an image with the game’s file name beside it, or in a covers folder. A system picture: icon.png in its folder.',
+    panel('Games folder', 'One folder holds a folder per system: system_nes, system_snes, system_n64, system_gba and system_xbox, each with its emulator and its games (sub-folders too). Box art: an image with the game’s file name beside it, or in a covers folder. A system picture: icon.png in its folder.',
       h('div.list', listRow('Folder', st.root, h('div.btn-row', { 'data-nav-group': '' },
         btn('Change', { cls: 'sm', icon: icon('folder'), onClick: act(() => api.games.chooseRoot()) }),
         btn('Open', { cls: 'ghost sm', icon: icon('external'), onClick: () => api.games.openFolder().then(ok => ok || toast('That folder doesn’t exist yet.', { error: true })) }))))),

@@ -109,13 +109,14 @@ function padAction(i) {
 }
 let polling = false;
 let away = false; // a streaming window had the controller
-// While a game is running (its emulator in front), holding View + Menu for a
-// second quits it.
+// While a game is running (its emulator in front), holding View + Menu + LB + RB
+// for a second quits it.
 let gameRunning = false, comboSince = null;
 if (api.games && api.games.onState) api.games.onState(st => { gameRunning = Boolean(st && st.running); comboSince = null; });
 function quitCombo(pads, t) {
   if (!gameRunning) return;
-  const down = pads.some(p => p.buttons[8] && p.buttons[8].pressed && p.buttons[9] && p.buttons[9].pressed);
+  // View 8, Menu 9, LB 4, RB 5 (the main process also watches for this, through XInput)
+  const down = pads.some(p => [8, 9, 4, 5].every(i => p.buttons[i] && p.buttons[i].pressed));
   if (!down) { comboSince = null; return; }
   if (comboSince === null) comboSince = t;
   else if (t - comboSince > 1000 && comboSince !== -1) { comboSince = -1; api.games.quit().catch(() => {}); }

@@ -1,7 +1,7 @@
 // The Games tab: a row per system, the system on the left and its games to the
 // right, in the order of their names. Choosing a game opens its page (Play,
 // Change source title); choosing the system opens the emulator on its own.
-// Holding View + Menu on the controller quits the game. Games need a game
+// Holding View + Menu + LB + RB on the controller quits the game. Games need a game
 // controller: while none is connected the page is covered.
 import { h, btn, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
@@ -79,7 +79,7 @@ export async function render(el) {
 
   const paintBanner = () => {
     banner.hidden = !playing;
-    if (playing) banner.replaceChildren(icon('gamepad'), h('span', `Playing ${playing.title}`), h('span.sub', 'Hold View + Menu on the controller to quit'),
+    if (playing) banner.replaceChildren(icon('gamepad'), h('span', `Playing ${playing.title}`), h('span.sub', 'Hold View + Menu + LB + RB on the controller to quit'),
       h('span.spacer'), h('div', { 'data-nav-group': '' }, btn('Quit game', { cls: 'sm', icon: icon('x'), onClick: () => api.games.quit() })));
   };
   listeners.add(paintBanner);
@@ -93,7 +93,7 @@ export async function render(el) {
     if (!el.isConnected) return;
     if (!systems.some(s => s.found)) {
       body.replaceChildren(h('div.empty', icon('gamepad'), h('h3', 'No systems found'),
-        h('p', `Belvedere looks for a folder per system in ${st ? st.root : 'C:\\emulation'} (system_nes, system_n64, system_gba, system_xbox), each with its emulator and games.`),
+        h('p', `Belvedere looks for a folder per system in ${st ? st.root : 'C:\\emulation'} (system_nes, system_snes, system_n64, system_gba, system_xbox), each with its emulator and games.`),
         h('div.btn-row', btn('Games settings', { cls: 'accent', icon: icon('settings'), onClick: () => router.go('settings', { section: 'games' }) }))));
       return;
     }

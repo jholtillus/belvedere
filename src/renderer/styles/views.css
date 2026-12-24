@@ -256,11 +256,6 @@ html.reduce-motion .hero-bg, html.reduce-motion .hero-body { transition: none; }
 .game-row { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: stretch; gap: var(--s-4); }
 .game-row .row-track { margin-left: 0; padding-left: var(--s-2); scroll-padding-left: var(--s-2); }
 .game-sys { display: flex; padding: var(--s-3) 0 var(--s-4); }
-.game-sys-tile { flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: var(--s-2); text-align: left; padding: var(--s-4); border-radius: var(--radius-lg, 14px); background: linear-gradient(160deg, color-mix(in srgb, var(--sys) 55%, #0b0f15), #0b0f15 120%); border: 1px solid rgba(242, 234, 219, .08); color: var(--text-1); min-height: 10rem; }
-.game-sys-tile strong { font-size: var(--fs-lg); }
-.game-sys-tile > span:last-child { color: var(--text-2); font-size: var(--fs-sm); }
-.game-sys-icon { width: 3rem; height: 3rem; object-fit: contain; display: grid; place-items: center; margin-bottom: auto; }
-.game-sys-icon svg { width: 2.25rem; height: 2.25rem; opacity: .85; }
 .game-art { aspect-ratio: 3 / 4; }
 .game-art img { width: 100%; height: 100%; object-fit: cover; }
 .game-placeholder { width: 100%; height: 100%; display: flex; align-items: flex-end; padding: var(--s-3); font-family: var(--font-caps); font-size: var(--fs-sm); line-height: 1.25; color: rgba(242, 234, 219, .92); letter-spacing: .04em; text-transform: uppercase; }
@@ -293,7 +288,6 @@ html.reduce-motion .hero-bg, html.reduce-motion .hero-body { transition: none; }
 .game-row .row-track { margin-right: 0; padding-right: var(--s-5); scroll-padding-right: var(--s-5); }
 .services-note { color: var(--text-3); margin-bottom: var(--s-5); }
 .game-playing[hidden] { display: none; }
-.game-sys-icon { width: 5rem; height: 5rem; }
 /* Game page: artwork and screenshots */
 .game-bg { transition: opacity 1.4s ease; }
 html.reduce-motion .game-bg { transition: none; }
@@ -305,3 +299,14 @@ html.reduce-motion .game-bg { transition: none; }
 .game-viewer-img { max-width: 100vw; max-height: 100vh; object-fit: contain; }
 .game-viewer-bar { position: absolute; bottom: var(--s-6); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s-4); padding: var(--s-2) var(--s-4); border-radius: 999px; background: rgba(11, 15, 21, .7); }
 .game-viewer-count { color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 4rem; text-align: center; }
+
+/* System tiles: the emulator's icon centred on a panel in the system's colour. */
+.game-sys-tile { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); text-align: center; padding: var(--s-4); border-radius: var(--r-lg); min-height: 10rem; color: #fff;
+  background: radial-gradient(circle at 50% 36%, color-mix(in srgb, var(--sys) 78%, #fff 10%) 0%, color-mix(in srgb, var(--sys) 62%, #0b0f15) 55%, color-mix(in srgb, var(--sys) 30%, #0b0f15) 100%);
+  border: 1px solid color-mix(in srgb, var(--sys) 60%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+.game-sys-tile strong { font-size: var(--fs-lg); text-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
+.game-sys-tile > span:last-child { color: rgba(255, 255, 255, .78); font-size: var(--fs-sm); }
+.game-sys-icon { width: 6.5rem; height: 6.5rem; object-fit: contain; display: grid; place-items: center; margin: auto 0 var(--s-3); filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .45)); }
+.game-sys-icon svg { width: 3rem; height: 3rem; opacity: .9; }
+.game-sys-tile > strong { margin-top: 0; }
+.game-sys-tile > span:last-child { margin-bottom: auto; }

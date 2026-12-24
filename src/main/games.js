@@ -25,9 +25,17 @@ const SYSTEMS = [
     args: rom => [rom], modes: ['native', 'borderless'], fullscreen: 'native', hotkey: 'alt+enter', bare: true
   },
   {
+    id: 'snes', name: 'Super Nintendo', full: 'Super Nintendo Entertainment System', folder: 'system_snes', color: '#5B4FA8',
+    // Snes9x: -hidemenu hides its menu bar; Alt+Enter is its full-screen key.
+    emulator: 'Snes9x', exe: ['snes9x-x64.exe', 'snes9x.exe'], ext: ['.sfc', '.smc'],
+    args: (rom, mode) => (mode === 'flag' ? ['-fullscreen', '-hidemenu', rom] : ['-hidemenu', rom]), modes: ['borderless', 'native', 'flag'], fullscreen: 'borderless', hotkey: 'alt+enter', bare: true
+  },
+  {
     id: 'n64', name: 'Nintendo 64', full: 'Nintendo 64', folder: 'system_n64', color: '#1F7A3E',
     emulator: 'Project64', exe: path.join('Project64 3.0', 'Project64.exe'), ext: ['.z64'],
-    args: rom => [rom], modes: ['borderless', 'native'], fullscreen: 'borderless', hotkey: 'alt+enter', bare: true
+    // Project64 draws the game at its own size inside its window, so stretching the
+    // window leaves it small in a corner: its own full screen (Alt+Enter) is used.
+    args: rom => [rom], modes: ['native', 'borderless'], fullscreen: 'native', hotkey: 'alt+enter', bare: true
   },
   {
     id: 'gba', name: 'Game Boy Advance', full: 'Game Boy Advance', folder: 'system_gba', color: '#5A3E9B',
@@ -38,10 +46,10 @@ const SYSTEMS = [
   {
     id: 'xbox', name: 'Xbox', full: 'Xbox', folder: 'system_xbox', color: '#107C10',
     emulator: 'xemu', exe: 'xemu.exe', ext: ['.xiso', '.iso'],
-    // xemu: -dvd_path puts the disc in the drive. Its full-screen key (Ctrl+Alt+F)
-    // starts with Ctrl+Alt, which is also its "grab the mouse and keyboard" key, so
-    // by default its window is stretched over the screen instead.
-    args: rom => (rom ? ['-dvd_path', rom] : []), modes: ['borderless', 'native'], fullscreen: 'borderless', hotkey: 'ctrl+alt+f', bare: true
+    // xemu: -dvd_path puts the disc in the drive; its window is moved to Belvedere's
+    // screen and its own full screen (Ctrl+Alt+F) used: stretching its window left
+    // its picture as a dot in the middle.
+    args: rom => (rom ? ['-dvd_path', rom] : []), modes: ['native', 'borderless'], fullscreen: 'native', hotkey: 'ctrl+alt+f', bare: true
   }
 ];
 
@@ -143,7 +151,7 @@ async function matchAll() {
     for (const g of cache.games.values()) {
       if (metaOf(g.id)) continue;
       try { const m = await igdb.match(g.title, g.system); saveMeta(g.id, m ? { ...m, user: false } : { none: true }); changed++; }
-      catch (e) { if (/KEYS/.test(e.code || '')) break; log.warn('games: IGDB match failed', g.title, e.message); }
+      catch (e) { if (/KEYS/.test(e.code || '')) break; log.warn(`games: IGDB match failed for ${g.title}: ${e.message}`); }
       if (changed && changed % 10 === 0) refreshViews();
     }
   } finally { matching = false; if (changed) refreshViews(); }
@@ -234,13 +242,20 @@ public static class BelvedereWin {
   }
   public static RECT Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
   public static bool Covers(IntPtr h, int x, int y, int w, int hh) { RECT r = Rect(h); return r.Left <= x && r.Top <= y && r.Right >= x + w && r.Bottom >= y + hh; }
+  [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  // Only what isn't right yet is changed: redoing it every time upsets some emulators.
   public static void Borderless(IntPtr h, int x, int y, int w, int hh) {
     long style = (long)GetLong(h, -16);
     long frameless = style & ~(0x00C00000L | 0x00040000L | 0x00080000L | 0x00020000L | 0x00010000L);
-    if (frameless != style) SetLong(h, -16, (IntPtr)frameless);
-    SetMenu(h, IntPtr.Zero);
-    ShowWindow(h, 9);
-    SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0020 | 0x0040);
+    bool changed = false;
+    if (frameless != style) { SetLong(h, -16, (IntPtr)frameless); changed = true; }
+    if (GetMenu(h) != IntPtr.Zero) { SetMenu(h, IntPtr.Zero); changed = true; }
+    if (IsZoomed(h) || IsIconic(h)) ShowWindow(h, 9);
+    RECT r = Rect(h);
+    if (changed || r.Left != x || r.Top != y || r.Right - r.Left != w || r.Bottom - r.Top != hh)
+      SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0020 | 0x0040);
   }
   public static void Center(IntPtr h, int x, int y, int w, int hh) {
     ShowWindow(h, 9);
@@ -294,6 +309,73 @@ if ($Mode -eq 'borderless') {
 exit 0
 `;
 
+// ---------- Quitting with the controller (Windows) ----------
+// While a game runs the emulator has the controller, and Belvedere's page may not
+// see it, so the controller is read straight from Windows (XInput, the Xbox
+// controller interface; reading it doesn't take it from the emulator). Holding
+// View + Menu + LB + RB for a second quits the game.
+const QUIT_PS1 = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Threading;
+public static class BelvederePad {
+  [StructLayout(LayoutKind.Sequential)] public struct STATE { public uint Packet; public ushort Buttons; public byte LT, RT; public short LX, LY, RX, RY; }
+  [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")] static extern uint Get14(uint i, out STATE s);
+  [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")] static extern uint Get910(uint i, out STATE s);
+  static bool old = false;
+  static ushort Buttons(uint i) {
+    STATE s; uint r;
+    try { r = old ? Get910(i, out s) : Get14(i, out s); } catch (DllNotFoundException) { old = true; r = Get910(i, out s); }
+    return r == 0 ? s.Buttons : (ushort)0;
+  }
+  // View 0x20, Menu 0x10, LB 0x100, RB 0x200
+  public static void Watch() {
+    const ushort COMBO = 0x0330; long since = 0;
+    while (true) {
+      bool held = false;
+      for (uint i = 0; i < 4; i++) if ((Buttons(i) & COMBO) == COMBO) held = true;
+      long now = Environment.TickCount;
+      if (!held) since = 0;
+      else if (since == 0) since = now;
+      else if (now - since >= 1000) { Console.WriteLine("QUIT"); Console.Out.Flush(); since = long.MaxValue / 2; }
+      Thread.Sleep(50);
+    }
+  }
+}
+"@
+[BelvederePad]::Watch()
+`;
+let quitWatcher = null;
+function watchForQuit() {
+  if (process.platform !== 'win32' || quitWatcher) return;
+  const script = path.join(app.getPath('userData'), 'games-quit.ps1');
+  try { fs.writeFileSync(script, QUIT_PS1); } catch { return; }
+  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  quitWatcher = p;
+  p.stdout.on('data', d => { if (/QUIT/.test(String(d))) { log.info('games: quit with the controller'); quit(); } });
+  p.once('exit', () => { if (quitWatcher === p) quitWatcher = null; });
+  p.once('error', () => { if (quitWatcher === p) quitWatcher = null; });
+}
+function stopQuitWatch() { if (quitWatcher) { try { quitWatcher.kill(); } catch { /* gone */ } quitWatcher = null; } }
+
+// FCEUX (Qt): its menu bar hides itself in full screen when its "auto-hide menu
+// in full screen" option is on; it is turned on in its settings file.
+function prepare(sys, exe) {
+  if (sys.id !== 'nes' || !/qfceux/i.test(path.basename(exe))) return;
+  const os = require('os');
+  const dirs = [process.env.FCEUX_HOME && path.join(process.env.FCEUX_HOME, '.fceux'), path.dirname(exe), path.dirname(path.dirname(exe)), path.join(os.homedir(), '.fceux'), process.env.APPDATA && path.join(process.env.APPDATA, 'fceux'), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'fceux')].filter(Boolean);
+  for (const d of dirs) {
+    const f = path.join(d, 'fceux.cfg');
+    try {
+      if (!fs.existsSync(f)) continue;
+      const text = fs.readFileSync(f, 'utf8');
+      const line = /^(\s*SDL\.AutoHideMenuFullsreen\s*=\s*)(\S+)/m;
+      const next = line.test(text) ? text.replace(line, (_m, start) => `${start}1`) : text.replace(/\s*$/, '\nSDL.AutoHideMenuFullsreen = 1\n');
+      if (next !== text) fs.writeFileSync(f, next);
+    } catch (e) { log.warn(`games: FCEUX settings: ${e.message}`); }
+  }
+}
+
 // Virtual-key codes for the full-screen hotkeys (left-hand modifiers: xemu checks for them).
 const VK = { ctrl: 'A2', alt: 'A4', shift: 'A0', enter: '0D', f: '46' };
 const vkList = hotkey => (hotkey || '').split('+').map(k => VK[k]).filter(Boolean).join(',');
@@ -308,10 +390,10 @@ function placeWindow(child, sys, mode) {
   const display = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
   const r = screen.dipToScreenRect(win && !win.isDestroyed() ? win : null, display.bounds);
   const script = path.join(app.getPath('userData'), 'games-window.ps1');
-  try { fs.writeFileSync(script, PLACE_PS1); } catch (e) { log.warn('games: helper not written', e.message); return; }
+  try { fs.writeFileSync(script, PLACE_PS1); } catch (e) { log.warn(`games: helper not written: ${e.message}`); return; }
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
     '-TargetPid', String(child.pid), '-Mode', mode, '-X', String(r.x), '-Y', String(r.y), '-W', String(r.width), '-H', String(r.height), '-Keys', vkList(sys.hotkey) || ''];
-  execFile('powershell.exe', args, { windowsHide: true, timeout: 60000 }, err => { if (err && !err.killed) log.warn('games: window placement', err.message); });
+  execFile('powershell.exe', args, { windowsHide: true, timeout: 60000 }, err => { if (err && !err.killed) log.warn(`games: window placement: ${err.message}`); });
 }
 
 async function launch(systemId, gameId) {
@@ -326,19 +408,22 @@ async function launch(systemId, gameId) {
   if (!game && !sys.bare) throw Object.assign(new Error(`${sys.emulator} needs a game to start.`), { code: 'NEEDS_GAME' });
   const mode = modeFor(sys);
   const args = game ? sys.args(game.path, mode) : [];
+  try { prepare(sys, info.exe); } catch { /* the emulator starts all the same */ }
   const child = spawn(info.exe, args, { cwd: path.dirname(info.exe), stdio: 'ignore', windowsHide: false });
   running = { child, system: sys.id, title: game ? game.title : sys.emulator, startedAt: Date.now() };
   notify({ running: true, system: sys.id, title: running.title });
-  child.once('error', e => { log.warn('games: start failed', e.message); done(); });
+  child.once('error', e => { log.warn(`games: start failed: ${e.message}`); done(); });
   child.once('exit', () => done());
   const done = () => {
     if (!running || running.child !== child) return;
     running = null;
+    stopQuitWatch();
     notify({ running: false });
     const win = getWin();
     if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.webContents.focus(); }
   };
   placeWindow(child, sys, mode);
+  watchForQuit();
   return { running: true, title: running.title };
 }
 

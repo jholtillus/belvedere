@@ -284,7 +284,22 @@ public static class BelvedereWin {
     RECT r = Rect(h); RECT m = mi.rcMonitor;
     return r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
   }
-  public static void Front(IntPtr h) { SetForegroundWindow(h); }
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  public static bool IsFront(IntPtr h) { return GetForegroundWindow() == h; }
+  // Makes the emulator the active window, so it gets the keyboard and doesn't
+  // pause itself (Project64 pauses when it isn't active). Windows lets a helper
+  // do this only while joined to the active window's input.
+  public static void Front(IntPtr h) {
+    IntPtr fg = GetForegroundWindow();
+    if (fg == h) return;
+    uint pid; uint fgThread = GetWindowThreadProcessId(fg, out pid), me = GetCurrentThreadId();
+    bool joined = fg != IntPtr.Zero && fgThread != me && AttachThreadInput(me, fgThread, true);
+    BringWindowToTop(h); SetForegroundWindow(h);
+    if (joined) AttachThreadInput(me, fgThread, false);
+  }
   // A full-screen window moved whole onto another screen (no style changes).
   public static void Move(IntPtr h, int x, int y, int w, int hh) { SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0004 | 0x0040); }
   public static void Press(string keys) {
@@ -305,7 +320,7 @@ if ($Mode -eq 'borderless') {
   # Kept over the screen for a while: emulators resize their window once the game has loaded.
   for ($i = 0; $i -lt 40; $i++) {
     $h = [BelvedereWin]::Find([uint32]$TargetPid)
-    if ($h -ne [IntPtr]::Zero) { [BelvedereWin]::Borderless($h, $X, $Y, $W, $H); if ($i -eq 0) { [BelvedereWin]::Front($h) } }
+    if ($h -ne [IntPtr]::Zero) { [BelvedereWin]::Borderless($h, $X, $Y, $W, $H); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) } }
     Start-Sleep -Milliseconds 400
   }
 } elseif ($Mode -eq 'native') {
@@ -449,6 +464,7 @@ function prepareProject64(exe) {
   try {
     editFile(cfg, t => {
       let n = iniSet(t, 'Settings', 'Auto Full Screen', '0');
+      n = iniSet(n, 'Settings', 'Auto Sleep', '0'); // don't pause when another window is active
       if (dll) n = iniSet(n, 'Plugin', 'Graphics Dll', `GFX\\GLideN64\\${dll}`);
       return n;
     });

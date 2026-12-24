@@ -386,54 +386,9 @@ if ($Mode -eq 'borderless') {
 exit 0
 `;
 
-// ---------- Quitting with the controller (Windows) ----------
-// While a game runs the emulator has the controller, and Belvedere's page may not
-// see it, so the controller is read straight from Windows (XInput, the Xbox
-// controller interface; reading it doesn't take it from the emulator). Holding
-// View + Menu + LB + RB for a second quits the game.
-const QUIT_PS1 = String.raw`
-$ErrorActionPreference = 'SilentlyContinue'
-Add-Type -TypeDefinition @"
-using System; using System.Runtime.InteropServices; using System.Threading;
-public static class BelvederePad {
-  [StructLayout(LayoutKind.Sequential)] public struct STATE { public uint Packet; public ushort Buttons; public byte LT, RT; public short LX, LY, RX, RY; }
-  [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")] static extern uint Get14(uint i, out STATE s);
-  [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")] static extern uint Get910(uint i, out STATE s);
-  static bool old = false;
-  static ushort Buttons(uint i) {
-    STATE s; uint r;
-    try { r = old ? Get910(i, out s) : Get14(i, out s); } catch (DllNotFoundException) { old = true; r = Get910(i, out s); }
-    return r == 0 ? s.Buttons : (ushort)0;
-  }
-  // View 0x20, Menu 0x10, LB 0x100, RB 0x200
-  public static void Watch() {
-    const ushort COMBO = 0x0330; long since = 0;
-    while (true) {
-      bool held = false;
-      for (uint i = 0; i < 4; i++) if ((Buttons(i) & COMBO) == COMBO) held = true;
-      long now = Environment.TickCount;
-      if (!held) since = 0;
-      else if (since == 0) since = now;
-      else if (now - since >= 1000) { Console.WriteLine("QUIT"); Console.Out.Flush(); since = long.MaxValue / 2; }
-      Thread.Sleep(50);
-    }
-  }
-}
-"@
-[BelvederePad]::Watch()
-`;
-let quitWatcher = null;
-function watchForQuit() {
-  if (process.platform !== 'win32' || quitWatcher) return;
-  const script = path.join(app.getPath('userData'), 'games-quit.ps1');
-  try { fs.writeFileSync(script, QUIT_PS1); } catch { return; }
-  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-  quitWatcher = p;
-  p.stdout.on('data', d => { if (/QUIT/.test(String(d))) { log.info('games: quit with the controller'); quit(); } });
-  p.once('exit', () => { if (quitWatcher === p) quitWatcher = null; });
-  p.once('error', () => { if (quitWatcher === p) quitWatcher = null; });
-}
-function stopQuitWatch() { if (quitWatcher) { try { quitWatcher.kill(); } catch { /* gone */ } quitWatcher = null; } }
+// ---------- The controller during a game: quit, and the game menu (gamemenu.js) ----------
+function watchForQuit() { if (running) require('./gamemenu').start(running.system, running.title, quit); }
+function stopQuitWatch() { require('./gamemenu').stop(); }
 
 // FCEUX (Qt): its menu bar hides itself in full screen when its "auto-hide menu
 // in full screen" option is on; it is turned on in its settings file.

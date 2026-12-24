@@ -1,7 +1,8 @@
 // The Games tab: a row per system, the system on the left and its games to the
 // right, in the order of their names. Choosing a game opens its page (Play,
 // Change source title); choosing the system opens the emulator on its own.
-// Holding View + Menu + LB + RB on the controller quits the game. Games need a game
+// Holding View + Menu on the controller opens the game menu (save, load, quit);
+// View + Menu + LB + RB quits straight away. Games need a game
 // controller: while none is connected the page is covered.
 import { h, btn, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
@@ -114,7 +115,7 @@ export async function render(el) {
 
   const paintBanner = () => {
     banner.hidden = !playing;
-    if (playing) banner.replaceChildren(icon('gamepad'), h('span', `Playing ${playing.title}`), h('span.sub', 'Hold View + Menu + LB + RB on the controller to quit'),
+    if (playing) banner.replaceChildren(icon('gamepad'), h('span', `Playing ${playing.title}`), h('span.sub', 'Hold View + Menu for the game menu (save, load, quit)'),
       h('span.spacer'), h('div', { 'data-nav-group': '' }, btn('Quit game', { cls: 'sm', icon: icon('x'), onClick: () => api.games.quit() })));
   };
   listeners.add(paintBanner);

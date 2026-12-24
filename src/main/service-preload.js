@@ -81,6 +81,32 @@ if (IS_YOUTUBE) {
   }
 }
 
+// ---- YouTube: no AV1 ----
+// YouTube serves 4K as AV1 where it can. AV1 decoding at 4K turns the picture
+// black and stalls playback after a few minutes on some graphics drivers, so the
+// player is told AV1 isn't available and uses VP9, which also does 4K.
+if (IS_YOUTUBE) {
+  try {
+    contextBridge.executeInMainWorld({
+      func: () => {
+        const av1 = t => /av01|av1/i.test(String(t));
+        for (const MS of [window.MediaSource, window.ManagedMediaSource].filter(Boolean)) {
+          const orig = MS.isTypeSupported;
+          if (typeof orig !== 'function') continue;
+          MS.isTypeSupported = function isTypeSupported(t) { return av1(t) ? false : orig.call(this, t); };
+        }
+        const canPlay = HTMLMediaElement.prototype.canPlayType;
+        HTMLMediaElement.prototype.canPlayType = function canPlayType(t) { return av1(t) ? '' : canPlay.call(this, t); };
+        if (navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo) {
+          const info = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+          navigator.mediaCapabilities.decodingInfo = cfg => (cfg && cfg.video && av1(cfg.video.contentType)
+            ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false }) : info(cfg));
+        }
+      }
+    });
+  } catch { /* older Electron */ }
+}
+
 // Standard mapping (Xbox layout).
 const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 const PRESS = {           // button -> action sent to the main process
@@ -406,7 +432,38 @@ function ytEmbedMode() {
     if (player && player.classList.contains('ytp-fullscreen') === false && window.__belvedereLastW !== innerWidth) { window.__belvedereLastW = innerWidth; window.dispatchEvent(new Event('resize')); }
   }
 }
+// ---- YouTube: a video that stops ----
+// If a playing video's time stops moving (the picture frozen or black), it is
+// nudged forward; if it is still stuck, the page is opened again at the same
+// point. At most three reloads in ten minutes.
+const ytStall = { time: -1, since: 0, nudged: false };
+function ytWatchdog() {
+  try {
+    if (location.pathname !== '/watch') { ytStall.time = -1; return; }
+    const player = document.getElementById('movie_player');
+    const v = player && player.querySelector('video.html5-main-video');
+    if (!v || v.paused || v.ended || v.seeking || player.classList.contains('ad-showing') || document.hidden) { ytStall.time = -1; return; }
+    const now = Date.now();
+    if (Math.abs(v.currentTime - ytStall.time) > 0.05) { ytStall.time = v.currentTime; ytStall.since = now; ytStall.nudged = false; return; }
+    const stuck = now - ytStall.since;
+    if (stuck > 8000 && !ytStall.nudged) {
+      ytStall.nudged = true;
+      try { v.currentTime = v.currentTime + 0.5; v.play().catch(() => {}); } catch { /* reload next */ }
+    } else if (stuck > 16000) {
+      const key = '__belvedere_yt_reloads';
+      const recent = JSON.parse(sessionStorage.getItem(key) || '[]').filter(t => now - t < 10 * 60 * 1000);
+      if (recent.length >= 3) return;
+      sessionStorage.setItem(key, JSON.stringify([...recent, now]));
+      const id = new URLSearchParams(location.search).get('v');
+      if (!id) return;
+      ytStall.time = -1;
+      location.replace(`/watch?v=${encodeURIComponent(id)}&t=${Math.max(0, Math.floor(v.currentTime) - 1)}s`);
+    }
+  } catch { /* next time */ }
+}
+
 if (IS_YOUTUBE) {
+  setInterval(ytWatchdog, 2000);
   const tick = () => { try { ytEmbedMode(); } catch { /* next time */ } };
   document.addEventListener('yt-navigate-finish', tick, true);
   document.addEventListener('DOMContentLoaded', tick, { once: true });

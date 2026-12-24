@@ -92,7 +92,7 @@ function createWindow() {
   });
   displays.watch(() => win);
   // Its helper windows (the notice) would otherwise keep Belvedere running once it is closed.
-  win.on('closed', () => require('./notice').destroy());
+  win.on('closed', () => { require('./notice').destroy(); require('./gamemenu').destroy(); });
   // The interface never navigates away or opens windows itself; links go to the default browser.
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
@@ -363,6 +363,7 @@ function registerIpc() {
   // Player 1 to 4 slots in use, while the Games tab is open.
   const pads = require('./pads');
   require('./notice').init(() => win);
+  require('./gamemenu').init(() => win);
   pads.init(payload => win && !win.isDestroyed() && win.webContents.send('games:pads', payload));
   handle('games:pads', on => pads.watch(Boolean(on)));
   handle('games:details', id => games.details(id));

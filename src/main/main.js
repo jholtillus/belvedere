@@ -357,6 +357,7 @@ function registerIpc() {
   handle('games:launch', (system, game) => games.launch(system, game));
   handle('games:quit', () => games.quit());
   handle('games:details', id => games.details(id));
+  handle('games:media', id => games.media(id));
   handle('games:search', (id, text) => games.searchFor(id, text));
   handle('games:setMatch', (id, igdbId) => { requireAdmin(); return games.setMatch(id, igdbId); });
   handle('games:igdb', () => { const k = (store.get('games') || {}).igdb || {}; return { clientId: k.clientId || '', hasSecret: Boolean(k.clientSecret) }; });

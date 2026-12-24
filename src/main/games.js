@@ -163,6 +163,13 @@ async function details(id) {
   const info = m && !m.none ? m : {};
   return { ...view(g), systemName: sys.name, systemColor: sys.color, emulator: sys.emulator, summary: info.summary || null, genres: info.genres || [], rating: info.rating || null, developer: info.developer || null, backdrop: info.backdrop || null, igdbId: info.igdbId || null, hasKeys: igdb.hasKeys() };
 }
+const mediaCache = new Map(); // igdbId -> media, for the session
+async function media(id) {
+  const m = metaOf(id);
+  if (!m || !m.igdbId || !igdb.hasKeys()) return { screenshots: [], artworks: [], videos: [] };
+  if (!mediaCache.has(m.igdbId)) mediaCache.set(m.igdbId, await igdb.media(m.igdbId));
+  return mediaCache.get(m.igdbId);
+}
 const searchFor = (id, text) => { const g = cache && cache.games.get(id); return igdb.search(text, g ? g.system : null); };
 // Choose the IGDB game by hand, or none (igdbId null): the file's name is used then.
 async function setMatch(id, igdbId) {
@@ -361,4 +368,4 @@ function setMode(systemId, mode) {
 function init(getter, send) { getWin = getter; notify = send; }
 const status = () => ({ root: settings().root, running: running ? { system: running.system, title: running.title } : null });
 
-module.exports = { SYSTEMS, init, list, scan, launch, quit, setRoot, setMode, status, fileFor, titleOf, details, searchFor, setMatch, rematch, matchAll };
+module.exports = { SYSTEMS, init, list, scan, launch, quit, setRoot, setMode, status, fileFor, titleOf, details, media, searchFor, setMatch, rematch, matchAll };

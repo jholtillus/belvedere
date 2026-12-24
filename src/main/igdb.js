@@ -83,6 +83,19 @@ async function byId(igdbId) {
   return g ? shape(g) : null;
 }
 
+// Screenshots, artwork and trailers (YouTube) for a game's page.
+const img = (size, id) => `https://images.igdb.com/igdb/image/upload/${size}/${id}.jpg`;
+async function media(igdbId) {
+  const [g] = await query('games', `fields screenshots.image_id,artworks.image_id,videos.video_id,videos.name; where id = ${Number(igdbId)}; limit 1;`);
+  if (!g) return { screenshots: [], artworks: [], videos: [] };
+  const pics = list => (list || []).filter(x => x.image_id).map(x => ({ thumb: img('t_screenshot_big', x.image_id), full: img('t_1080p', x.image_id) }));
+  return {
+    screenshots: pics(g.screenshots),
+    artworks: pics(g.artworks),
+    videos: (g.videos || []).filter(v => /^[\w-]{6,20}$/.test(v.video_id || '')).map(v => ({ id: v.video_id, name: v.name || 'Trailer', thumb: `https://i.ytimg.com/vi/${v.video_id}/hqdefault.jpg`, url: `https://www.youtube.com/watch?v=${v.video_id}` }))
+  };
+}
+
 async function test() { await appToken(true); return true; }
 
-module.exports = { hasKeys, search, match, byId, test, PLATFORMS, _log: log };
+module.exports = { hasKeys, search, match, byId, media, test, PLATFORMS, _log: log };

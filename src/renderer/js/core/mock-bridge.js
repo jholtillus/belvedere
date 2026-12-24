@@ -203,9 +203,11 @@ export function createMock() {
       ];
       return { list: () => wait(systems), status: () => wait({ root: 'C:\\emulation', running: null }), launch: () => wait({ running: true }), quit: () => wait(true),
         setMode: (id, m) => { systems.find(s => s.id === id).mode = m; return wait(systems); }, chooseRoot: () => wait(systems), openFolder: () => wait(true), onState: () => () => {}, onChanged: () => () => {},
-        details: id => { const s = systems.find(x => x.games.some(g => g.id === id)); const g = s.games.find(x => x.id === id); return wait({ ...g, fileTitle: g.title, matched: true, year: 1990, systemName: s.name, systemColor: s.color, emulator: s.emulator, summary: 'A mock description of ' + g.title + '.', genres: ['Platform', 'Adventure'], rating: 8.7, developer: 'Mock Studio', backdrop: null, hasKeys: true }); },
+        details: id => { const s = systems.find(x => x.games.some(g => g.id === id)); const g = s.games.find(x => x.id === id); return wait({ ...g, fileTitle: g.title, matched: true, year: 1990, systemName: s.name, systemColor: s.color, emulator: s.emulator, summary: 'A mock description of ' + g.title + '.', genres: ['Platform', 'Adventure'], rating: 8.7, developer: 'Mock Studio', backdrop: null, hasKeys: true, igdbId: 1 }); },
         search: (id, text) => wait([1, 2, 3].map(n => ({ igdbId: n, name: `${text} ${n}`, year: 1990 + n, cover: null, onSystem: n < 3 }))),
         setMatch: (id, igdbId) => { for (const s of systems) for (const g of s.games) if (g.id === id) g.title = igdbId ? `Matched game ${igdbId}` : g.title; return wait(true); },
+        media: () => { const px = c => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='16' height='9'><rect width='16' height='9' fill='${c}'/></svg>`)}`; const pic = c => ({ thumb: px(c), full: px(c) });
+          return wait({ screenshots: ['#345', '#534', '#453', '#355'].map(pic), artworks: ['#643'].map(pic), videos: [{ id: 'abc', name: 'Launch trailer', thumb: px('#222'), url: 'https://www.youtube.com/watch?v=abc' }] }); },
         igdb: () => wait({ clientId: '', hasSecret: false }), setIgdb: () => wait(true) };
     })(),
     youtube: (() => {

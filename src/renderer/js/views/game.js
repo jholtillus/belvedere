@@ -7,6 +7,60 @@ import { toast } from '../core/ui.js';
 import { openSourceTitle, sourceButton } from '../components/source-title.js';
 import * as padmode from '../core/padmode.js';
 import * as router from '../core/router.js';
+import { openOverlay } from '../core/ui.js';
+import { openService } from './services.js';
+import * as input from '../core/input.js';
+import * as focus from '../core/focus.js';
+
+// Screenshots and artwork full screen: Left and Right move through them, Back closes.
+function viewer(pics, start) {
+  let i = start;
+  const image = h('img.game-viewer-img', { alt: '' });
+  const count = h('span.game-viewer-count');
+  const show = k => { i = (k + pics.length) % pics.length; image.src = pics[i].full; count.textContent = `${i + 1} / ${pics.length}`; };
+  const close = btn('Close', { cls: 'sm', icon: icon('x'), onClick: () => ov.close() });
+  const ov = openOverlay(h('div.game-viewer', image,
+    h('div.game-viewer-bar', { 'data-nav-group': '' },
+      btn('', { cls: 'icon ghost', icon: icon('back'), attrs: { 'aria-label': 'Previous' }, onClick: () => show(i - 1) }), count,
+      btn('', { cls: 'icon ghost', icon: icon('arrowRight'), attrs: { 'aria-label': 'Next' }, onClick: () => show(i + 1) }), close)),
+    { onClose: () => release() });
+  const release = input.pushHandler(action => {
+    if (action === 'left') { show(i - 1); return true; }
+    if (action === 'right') { show(i + 1); return true; }
+    return false;
+  });
+  show(i);
+  focus.focus(close, { scroll: false });
+}
+
+function mediaRow(title, items, card) {
+  if (!items.length) return null;
+  return h('section.row.game-media',
+    h('div.row-head', h('h3', title), h('span.sub', String(items.length))),
+    h('div.row-track', { 'data-nav-group': '' }, items.map(card)));
+}
+
+// The page's background moves slowly through the game's artwork and screenshots.
+function rotateBackdrop(el, pics) {
+  if (!pics.length) return;
+  const layers = [el.querySelector('.details-bg') || h('div.details-bg'), h('div.details-bg', { style: { opacity: 0 } })];
+  if (!layers[0].isConnected) el.prepend(layers[0]);
+  layers[0].after(layers[1]);
+  for (const l of layers) l.classList.add('game-bg');
+  let k = 0, front = 0;
+  const next = () => {
+    const back = 1 - front, pic = pics[k++ % pics.length];
+    const im = new Image();
+    im.onload = () => {
+      if (!el.isConnected) return;
+      layers[back].style.backgroundImage = `url("${pic.full}")`;
+      layers[back].style.opacity = ''; layers[front].style.opacity = 0; front = back;
+    };
+    im.src = pic.full;
+  };
+  next();
+  const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else if (!document.hidden) next(); }, 12000);
+}
 
 export async function startGame(system, gameId, label) {
   try {
@@ -48,5 +102,24 @@ export async function render(el, { id }) {
         h('div.btn-row', { 'data-nav-group': '' },
           btn('Play', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => (padmode.needsController() ? toast('Connect a game controller and press any button on it to play.', { error: true }) : startGame(g.system, g.id, g.title)) })),
         h('div.btn-row.source-row', { 'data-nav-group': '' }, sourceButton(change)),
-        h('p.game-file', `${g.emulator} · ${g.file}`)))));
+        h('p.game-file', `${g.emulator} · ${g.file}`))),
+    h('div.game-media-slot')));
+
+  // Screenshots, artwork and trailers from IGDB, once they arrive.
+  if (!g.igdbId) return;
+  const media = await api.games.media(id).catch(() => null);
+  const slot = el.querySelector('.game-media-slot');
+  if (!media || !slot || !el.isConnected) return;
+  const pics = [...media.screenshots, ...media.artworks];
+  rotateBackdrop(el.querySelector('.game-details'), [...media.artworks, ...media.screenshots]);
+  const picCard = (p, n) => h('button.card.card-video.card-shot', { 'data-nav': '', type: 'button', 'aria-label': `Picture ${n + 1} of ${pics.length}`, on: { click: () => viewer(pics, n) } },
+    h('div.card-art', h('img', { src: p.thumb, alt: '', loading: 'lazy', decoding: 'async' })));
+  const videoCard = v => h('button.card.card-video', { 'data-nav': '', type: 'button', 'aria-label': v.name, on: { click: () => openService('youtube', { url: v.url }) } },
+    h('div.card-art', h('img', { src: v.thumb, alt: '', loading: 'lazy', decoding: 'async' }), h('span.card-play', icon('play'))),
+    h('div.card-meta', h('div.card-title', { title: v.name }, v.name)));
+  slot.replaceWith(...[
+    mediaRow('Trailers', media.videos, videoCard),
+    mediaRow('Screenshots', media.screenshots, (p, n) => picCard(p, n)),
+    mediaRow('Artwork', media.artworks, (p, n) => picCard(p, media.screenshots.length + n))
+  ].filter(Boolean));
 }

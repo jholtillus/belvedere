@@ -9,7 +9,7 @@ const store = require('./store');
 const parental = require('./parental');
 
 const VIDEO_EXT = new Set(['.mp4', '.m4v', '.mkv', '.webm', '.mov', '.avi', '.ts', '.wmv']);
-const MIME = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime', '.avi': 'video/x-msvideo', '.ts': 'video/mp2t', '.wmv': 'video/x-ms-wmv', '.vtt': 'text/vtt', '.srt': 'text/plain', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
+const MIME = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime', '.avi': 'video/x-msvideo', '.ts': 'video/mp2t', '.wmv': 'video/x-ms-wmv', '.vtt': 'text/vtt', '.srt': 'text/plain', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 
 // Renderer runs from file://, so media:// responses are cross-origin.
 const CORS = { 'Access-Control-Allow-Origin': '*' };
@@ -134,6 +134,8 @@ function registerProtocol() {
     let file;
     if (which === 'music') { // ad-break music (music.js)
       file = require('./music').fileFor(id);
+    } else if (which === 'game') { // box art and system pictures (games.js)
+      file = require('./games').fileFor(id);
     } else {
       const item = store.get('library').items.find(i => i.id === id);
       if (!item) return new Response('Not found', { status: 404 });

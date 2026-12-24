@@ -24,7 +24,8 @@ const DEFAULTS = {
   physical: { seeded: false, items: [] }, // DVDs, Blu-rays and 4K discs (see physical.js)
   hidden: {},                    // { [profileId]: [item, …] } titles hidden from the home page
   youtube: { channels: [] },     // trusted YouTube channels (see youtube.js)
-  youtubeLater: {},              // { [profileId]: [video, …] } YouTube's own Watch later list
+  youtubeLater: {},
+  games: { root: 'C:\\emulation', modes: {} }, // emulators and games (see games.js)              // { [profileId]: [video, …] } YouTube's own Watch later list
   homeBoot: 0,                   // counts launches; picks which genres the home page shows
   catalog: { tmdbApiKey: '', region: 'US', language: 'en-US' },
   remote: {

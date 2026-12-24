@@ -21,8 +21,9 @@ import * as player from './views/player.js';
 import * as settings from './views/settings.js';
 import * as setup from './views/setup.js';
 import * as youtube from './views/youtube.js';
+import * as games from './views/games.js';
 
-const NAV = [['home', 'Home', 'home'], ['discover', 'Discover', 'compass'], ['library', 'Library', 'library'], ['physical', 'Physical media', 'disc'], ['youtube', 'YouTube', 'play'], ['services', 'Services', 'tv'], ['search', 'Search', 'search']];
+const NAV = [['home', 'Home', 'home'], ['discover', 'Discover', 'compass'], ['library', 'Library', 'library'], ['physical', 'Physical media', 'disc'], ['youtube', 'YouTube', 'play'], ['games', 'Games', 'gamepad'], ['services', 'Services', 'tv'], ['search', 'Search', 'search']];
 
 // Power menu: everything a remote-only user needs to leave the couch-mode app.
 async function powerMenu() {
@@ -87,7 +88,7 @@ async function start() {
   const app = h('div.app', topbar(), viewEl);
   document.body.replaceChildren(app);
   router.init(viewEl);
-  for (const [name, view] of Object.entries({ profiles, home, discover, library, physical, youtube, services, search, details, player, settings, setup })) router.register(name, view);
+  for (const [name, view] of Object.entries({ profiles, home, discover, library, physical, youtube, games, services, search, details, player, settings, setup })) router.register(name, view);
   router.onChange((route, view) => app.classList.toggle('no-chrome', view.chrome === false || (route.name === 'settings' && !state.profile)));
 
   // Base remote handler: Back walks the stack, Home returns to the home screen,

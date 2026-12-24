@@ -325,6 +325,20 @@ function registerIpc() {
   // Trusted YouTube channels (shared; changed in Settings) and each profile's Watch later.
   const youtube = require('./youtube');
   handle('yt:channels', () => youtube.list());
+  // Games: emulators and their games (games.js).
+  const games = require('./games');
+  games.init(win, payload => win && !win.isDestroyed() && win.webContents.send('games:state', payload));
+  handle('games:list', opts => games.list(opts));
+  handle('games:status', () => games.status());
+  handle('games:launch', (system, game) => games.launch(system, game));
+  handle('games:quit', () => games.quit());
+  handle('games:setMode', (system, mode) => { requireAdmin(); return games.setMode(system, mode); });
+  handle('games:chooseRoot', async () => {
+    requireAdmin();
+    const res = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath: games.status().root });
+    return res.canceled ? games.list() : games.setRoot(res.filePaths[0]);
+  });
+  handle('games:openFolder', () => { const r = games.status().root; return require('fs').existsSync(r) ? shell.openPath(r).then(() => true) : false; });
   handle('yt:add', link => { requireAdmin(); return youtube.add(link); });
   handle('yt:remove', id => { requireAdmin(); return youtube.remove(id); });
   handle('yt:setKids', (id, on) => { requireAdmin(); return youtube.setKids(id, on); });

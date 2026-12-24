@@ -14,7 +14,7 @@ import { libraryEntries } from './library.js';
 
 const SECTIONS = [
   ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
-  ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'tv'], ['youtube', 'YouTube channels', 'play'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
+  ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'tv'], ['youtube', 'YouTube channels', 'play'], ['games', 'Games', 'gamepad'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
   ['history', 'Watch history', 'eye'], ['hidden', 'Hidden titles', 'eyeOff'], ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
 ];
 // Sections only the Main profile sees.
@@ -533,6 +533,21 @@ const YT_ERRORS = {
   YT_ALREADY: 'That channel is already on the list.',
   YT_OFFLINE: 'YouTube couldn’t be reached. Check the connection and try again.'
 };
+const MODE_LABEL = { borderless: 'Fill the screen (frameless window)', native: 'Emulator’s own full screen', flag: 'Emulator’s own full screen' };
+async function gamesSection(body, repaint) {
+  const [st, systems] = await Promise.all([api.games.status().catch(() => ({ root: 'C:\\emulation' })), api.games.list({ refresh: true }).catch(() => [])]);
+  const act = fn => async () => { try { await fn(); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } };
+  body.append(
+    panel('Games folder', 'One folder holds a folder per system: system_nes, system_n64, system_gba and system_xbox, each with its emulator and its games (sub-folders too). Box art: an image with the game’s file name beside it, or in a covers folder. A system picture: icon.png in its folder.',
+      h('div.list', listRow('Folder', st.root, h('div.btn-row', { 'data-nav-group': '' },
+        btn('Change', { cls: 'sm', icon: icon('folder'), onClick: act(() => api.games.chooseRoot()) }),
+        btn('Open', { cls: 'ghost sm', icon: icon('external'), onClick: () => api.games.openFolder().then(ok => ok || toast('That folder doesn’t exist yet.', { error: true })) }))))),
+    panel('Systems', 'How each game fills Belvedere’s screen. Fill the screen stretches the emulator’s window, without its frame and menu, over the screen. Emulator’s own full screen uses the emulator’s full-screen mode; some emulators can only use it on the main screen.',
+      h('div.list', systems.map(s => listRow(`${s.name} · ${s.emulator}`,
+        !s.found ? `Folder not found: ${s.folder}` : !s.ready ? `${s.emulator} not found in ${s.folder}` : `${s.games.length} game${s.games.length === 1 ? '' : 's'} · ${s.exe}`,
+        h('div.chip-set', { 'data-nav-group': '' }, s.modes.map(m => chip(MODE_LABEL[m], s.mode === m, act(() => api.games.setMode(s.id, m))))))))));
+}
+
 async function youtubeSection(body, repaint) {
   let channels = await api.youtube.channels().catch(() => []);
   const link = h('input.input', { placeholder: 'Channel link, e.g. https://www.youtube.com/@channelname', 'data-nav': '', spellcheck: false, style: { flex: 1 } });
@@ -565,7 +580,7 @@ async function youtubeSection(body, repaint) {
         } })))) : null));
 }
 
-const RENDER = { youtube: youtubeSection, hidden: hiddenSection, history: historySection, streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
+const RENDER = { games: gamesSection, youtube: youtubeSection, hidden: hiddenSection, history: historySection, streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
 
 export async function render(el, params) {
   let section = params.section || 'profiles';

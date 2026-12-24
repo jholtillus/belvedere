@@ -192,6 +192,17 @@ export function createMock() {
     },
     progress: { get: () => wait(progress), set: (k, v) => { progress[k] = { ...v, updatedAt: Date.now() }; return wait(true); } },
     display: (() => { let pick = '2'; const list = () => [{ id: '1', number: 1, width: 1920, height: 1080, primary: true }, { id: '2', number: 2, width: 3840, height: 2160, primary: false }].map(d => ({ ...d, chosen: d.id === pick, current: d.id === pick })); let size = 'auto'; return { list: () => wait(list()), choose: id => { pick = id; return wait(list()); }, size: () => wait({ value: size, sizes: [1, 1.25, 1.5, 1.75, 2], auto: 1.5 }), setSize: v => { size = v; return wait({ value: v, sizes: [1, 1.25, 1.5, 1.75, 2], auto: 1.5 }); } }; })(),
+    games: (() => {
+      const mk = (system, titles) => titles.map((t, i) => ({ id: `${system}-${i}`, system, title: t, file: t + '.rom', cover: null }));
+      const systems = [
+        { id: 'nes', name: 'NES', full: 'Nintendo Entertainment System', color: '#C8102E', emulator: 'FCEUX', folder: 'C:\\emulation\\system_nes', found: true, exe: 'C:\\emulation\\system_nes\\fceux64.exe', ready: true, canOpenAlone: true, icon: null, mode: 'borderless', modes: ['borderless', 'native'], games: mk('nes', ['Castlevania', 'Duck Tales', 'Mega Man 2', 'Metroid', 'Punch-Out!!', 'Super Mario Bros. 3', 'The Legend of Zelda']) },
+        { id: 'n64', name: 'Nintendo 64', full: 'Nintendo 64', color: '#1F7A3E', emulator: 'Project64', folder: 'C:\\emulation\\system_n64', found: true, exe: 'C:\\emulation\\system_n64\\Project64 3.0\\Project64.exe', ready: true, canOpenAlone: true, icon: null, mode: 'borderless', modes: ['borderless', 'native'], games: mk('n64', ['Banjo-Kazooie', 'GoldenEye 007', 'Mario Kart 64', 'Super Mario 64', 'The Legend of Zelda - Ocarina of Time']) },
+        { id: 'gba', name: 'Game Boy Advance', full: 'Game Boy Advance', color: '#5A3E9B', emulator: 'VisualBoyAdvance', folder: 'C:\\emulation\\system_gba', found: true, exe: 'C:\\emulation\\system_gba\\VisualBoyAdvance-SDL.exe', ready: true, canOpenAlone: false, icon: null, mode: 'flag', modes: ['flag', 'borderless'], games: mk('gba', ['Advance Wars', 'Golden Sun', 'Metroid Fusion']) },
+        { id: 'xbox', name: 'Xbox', full: 'Xbox', color: '#107C10', emulator: 'xemu', folder: 'C:\\emulation\\system_xbox', found: true, exe: null, ready: false, canOpenAlone: true, icon: null, mode: 'native', modes: ['native', 'borderless'], games: mk('xbox', ['Halo - Combat Evolved']) }
+      ];
+      return { list: () => wait(systems), status: () => wait({ root: 'C:\\emulation', running: null }), launch: () => wait({ running: true }), quit: () => wait(true),
+        setMode: (id, m) => { systems.find(s => s.id === id).mode = m; return wait(systems); }, chooseRoot: () => wait(systems), openFolder: () => wait(true), onState: () => () => {} };
+    })(),
     youtube: (() => {
       const D = 864e5, now = Date.now();
       let channels = [

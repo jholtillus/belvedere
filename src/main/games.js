@@ -1,0 +1,293 @@
+'use strict';
+// Games: emulators and their games, from one folder (C:\emulation by default)
+// with a sub-folder per system. Each system's emulator is started straight into
+// the chosen game and placed on Belvedere's screen, full screen. When the
+// emulator closes, Belvedere comes back to the front.
+const fs = require('fs');
+const fsp = require('fs/promises');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn, execFile } = require('child_process');
+const { app, screen } = require('electron');
+const store = require('./store');
+const log = require('./logger');
+
+// fullscreen: how the game fills Belvedere's screen.
+//   'borderless': the emulator's window loses its frame and menu and is stretched over the screen
+//   'native':     the emulator's own full screen (moved to Belvedere's screen first, then its hotkey)
+//   'flag':       the emulator's own full screen, asked for on its command line
+const SYSTEMS = [
+  {
+    id: 'nes', name: 'NES', full: 'Nintendo Entertainment System', folder: 'system_nes', color: '#C8102E',
+    emulator: 'FCEUX', exe: 'fceux64.exe', ext: ['.nes'],
+    args: rom => [rom], modes: ['borderless', 'native'], fullscreen: 'borderless', hotkey: 'alt+enter', bare: true
+  },
+  {
+    id: 'n64', name: 'Nintendo 64', full: 'Nintendo 64', folder: 'system_n64', color: '#1F7A3E',
+    emulator: 'Project64', exe: path.join('Project64 3.0', 'Project64.exe'), ext: ['.z64'],
+    args: rom => [rom], modes: ['borderless', 'native'], fullscreen: 'borderless', hotkey: 'alt+enter', bare: true
+  },
+  {
+    id: 'gba', name: 'Game Boy Advance', full: 'Game Boy Advance', folder: 'system_gba', color: '#5A3E9B',
+    emulator: 'VisualBoyAdvance', exe: 'VisualBoyAdvance-SDL.exe', ext: ['.gba'],
+    // VisualBoyAdvance-SDL's -F starts in full screen. It needs a game to start.
+    args: (rom, mode) => (mode === 'flag' ? ['-F', rom] : [rom]), modes: ['flag', 'borderless'], fullscreen: 'flag', bare: false
+  },
+  {
+    id: 'xbox', name: 'Xbox', full: 'Xbox', folder: 'system_xbox', color: '#107C10',
+    emulator: 'xemu', exe: 'xemu.exe', ext: ['.xiso', '.iso'],
+    // xemu: -dvd_path puts the disc in the drive; Ctrl+Alt+F is its full-screen key.
+    args: rom => (rom ? ['-dvd_path', rom] : []), modes: ['native', 'borderless'], fullscreen: 'native', hotkey: 'ctrl+alt+f', bare: true
+  }
+];
+
+const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp'];
+const settings = () => ({ root: 'C:\\emulation', modes: {}, ...(store.get('games') || {}) });
+const modeFor = sys => { const m = settings().modes[sys.id]; return sys.modes.includes(m) ? m : sys.fullscreen; };
+const idFor = file => crypto.createHash('sha1').update(file.toLowerCase()).digest('hex').slice(0, 16);
+
+// "Super Mario Bros. 3 (USA) (Rev 1) [!].nes" -> "Super Mario Bros. 3"
+function titleOf(file) {
+  const base = path.basename(file, path.extname(file));
+  const clean = base.replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return clean || base;
+}
+
+async function walk(dir, exts, depth = 4, out = []) {
+  let entries;
+  try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) { if (depth > 0 && !e.name.startsWith('.')) await walk(full, exts, depth - 1, out); }
+    else if (exts.includes(path.extname(e.name).toLowerCase())) out.push(full);
+  }
+  return out;
+}
+
+// The emulator: where it was said to be, else found by name inside the system's folder.
+async function findExe(sys, dir) {
+  const want = path.join(dir, sys.exe);
+  if (fs.existsSync(want)) return want;
+  const name = path.basename(sys.exe).toLowerCase();
+  const found = (await walk(dir, ['.exe'], 3)).find(f => path.basename(f).toLowerCase() === name);
+  return found || null;
+}
+
+// Box art: an image with the game's file name, beside it or in a covers/boxart folder.
+function coverOf(file) {
+  const dir = path.dirname(file), base = path.basename(file, path.extname(file));
+  for (const d of [dir, path.join(dir, 'covers'), path.join(dir, 'boxart'), path.join(dir, 'Covers'), path.join(dir, 'Boxart')]) {
+    for (const ext of IMAGE_EXT) { const f = path.join(d, base + ext); if (fs.existsSync(f)) return f; }
+  }
+  return null;
+}
+
+let cache = null; // { systems, games: Map(id -> game) }
+async function scan() {
+  const { root } = settings();
+  const systems = [], games = new Map(), icons = new Map();
+  for (const sys of SYSTEMS) {
+    const dir = path.join(root, sys.folder);
+    const exists = fs.existsSync(dir);
+    const exe = exists ? await findExe(sys, dir) : null;
+    const files = exists ? await walk(dir, sys.ext) : [];
+    const list = files.map(file => {
+      const g = { id: idFor(file), system: sys.id, title: titleOf(file), file: path.basename(file), path: file, cover: coverOf(file) };
+      games.set(g.id, g);
+      return { id: g.id, system: sys.id, title: g.title, file: g.file, cover: g.cover ? `media://game/${g.id}` : null };
+    }).sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
+    // A system picture: icon.png (or logo.png) in the system's folder.
+    const icon = exists ? ['icon', 'logo'].flatMap(n => IMAGE_EXT.map(e => path.join(dir, n + e))).find(f => fs.existsSync(f)) : null;
+    if (icon) icons.set(sys.id, icon);
+    systems.push({
+      id: sys.id, name: sys.name, full: sys.full, color: sys.color, emulator: sys.emulator, folder: dir,
+      found: exists, exe, ready: Boolean(exe), canOpenAlone: sys.bare, games: list,
+      icon: icon ? `media://game/system-${sys.id}` : null, mode: modeFor(sys), modes: sys.modes
+    });
+  }
+  cache = { systems, games, icons };
+  return systems;
+}
+const list = async ({ refresh = false } = {}) => (cache && !refresh ? cache.systems : scan());
+
+function fileFor(id) {
+  if (!cache) return null;
+  if (id.startsWith('system-')) return cache.icons.get(id.slice(7)) || null;
+  const g = cache.games.get(id);
+  return g ? g.cover : null;
+}
+
+// ---------- Placing the emulator's window (Windows) ----------
+// A small PowerShell helper finds the emulator's main window and either makes it
+// a frameless window over Belvedere's screen, or moves it there and presses the
+// emulator's own full-screen key. Coordinates are in physical pixels.
+const PLACE_PS1 = String.raw`
+param([int]$TargetPid, [string]$Mode, [int]$X, [int]$Y, [int]$W, [int]$H, [string]$Keys)
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Threading;
+public static class BelvedereWin {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetLong(IntPtr h, int i);
+  [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetLong(IntPtr h, int i, IntPtr v);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] static extern bool SetMenu(IntPtr h, IntPtr m);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  public static void Aware() { SetThreadDpiAwarenessContext((IntPtr)(-4)); }
+  public static IntPtr Find(uint pid) {
+    IntPtr best = IntPtr.Zero; long area = 0;
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p == pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) {
+        RECT r; GetWindowRect(h, out r); long a = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+        if (a > area) { area = a; best = h; }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
+  public static RECT Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
+  public static bool Covers(IntPtr h, int x, int y, int w, int hh) { RECT r = Rect(h); return r.Left <= x && r.Top <= y && r.Right >= x + w && r.Bottom >= y + hh; }
+  public static void Borderless(IntPtr h, int x, int y, int w, int hh) {
+    long style = (long)GetLong(h, -16);
+    long frameless = style & ~(0x00C00000L | 0x00040000L | 0x00080000L | 0x00020000L | 0x00010000L);
+    if (frameless != style) SetLong(h, -16, (IntPtr)frameless);
+    SetMenu(h, IntPtr.Zero);
+    ShowWindow(h, 9);
+    SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0020 | 0x0040);
+  }
+  public static void Center(IntPtr h, int x, int y, int w, int hh) {
+    ShowWindow(h, 9);
+    RECT r = Rect(h); int ww = Math.Min(r.Right - r.Left, w), wh = Math.Min(r.Bottom - r.Top, hh);
+    SetWindowPos(h, IntPtr.Zero, x + (w - ww) / 2, y + (hh - wh) / 2, ww, wh, 0x0040 | 0x0004);
+  }
+  [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
+  // Full screen on whichever screen it is on.
+  public static bool FullOnOwnScreen(IntPtr h) {
+    MONITORINFO mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+    if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return false;
+    RECT r = Rect(h); RECT m = mi.rcMonitor;
+    return r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
+  }
+  public static void Front(IntPtr h) { SetForegroundWindow(h); }
+  public static void Press(string keys) {
+    byte[] vks = Array.ConvertAll(keys.Split(','), s => Convert.ToByte(s, 16));
+    foreach (byte k in vks) { keybd_event(k, 0, 0, UIntPtr.Zero); Thread.Sleep(30); }
+    Thread.Sleep(60);
+    for (int i = vks.Length - 1; i >= 0; i--) { keybd_event(vks[i], 0, 2, UIntPtr.Zero); Thread.Sleep(30); }
+  }
+}
+"@
+[BelvedereWin]::Aware()
+$h = [IntPtr]::Zero
+for ($i = 0; $i -lt 150 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 200; $h = [BelvedereWin]::Find([uint32]$TargetPid) }
+if ($h -eq [IntPtr]::Zero) { exit 1 }
+Start-Sleep -Milliseconds 700
+$h = [BelvedereWin]::Find([uint32]$TargetPid)
+if ($Mode -eq 'borderless') {
+  # Kept over the screen for a while: emulators resize their window once the game has loaded.
+  for ($i = 0; $i -lt 40; $i++) {
+    $h = [BelvedereWin]::Find([uint32]$TargetPid)
+    if ($h -ne [IntPtr]::Zero) { [BelvedereWin]::Borderless($h, $X, $Y, $W, $H); if ($i -eq 0) { [BelvedereWin]::Front($h) } }
+    Start-Sleep -Milliseconds 400
+  }
+} elseif ($Mode -eq 'native') {
+  [BelvedereWin]::Front($h)
+  if ([BelvedereWin]::Covers($h, $X, $Y, $W, $H)) { exit 0 }   # already full screen on this screen
+  # Full screen on the other screen (it remembered full screen): out of it first.
+  if ($Keys -and [BelvedereWin]::FullOnOwnScreen($h)) { [BelvedereWin]::Press($Keys); Start-Sleep -Milliseconds 900 }
+  [BelvedereWin]::Center($h, $X, $Y, $W, $H)
+  Start-Sleep -Milliseconds 500
+  [BelvedereWin]::Front($h)
+  if ($Keys) { [BelvedereWin]::Press($Keys) }
+} else {
+  [BelvedereWin]::Front($h)
+}
+exit 0
+`;
+
+// Virtual-key codes for the full-screen hotkeys (left-hand modifiers: xemu checks for them).
+const VK = { ctrl: 'A2', alt: 'A4', shift: 'A0', enter: '0D', f: '46' };
+const vkList = hotkey => (hotkey || '').split('+').map(k => VK[k]).filter(Boolean).join(',');
+
+let running = null; // { child, system, title, startedAt }
+let notify = () => {};
+let getWin = () => null;
+
+function placeWindow(child, sys, mode) {
+  if (process.platform !== 'win32' || mode === 'flag') return;
+  const win = getWin();
+  const display = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
+  const r = screen.dipToScreenRect(null, display.bounds);
+  const script = path.join(app.getPath('userData'), 'games-window.ps1');
+  try { fs.writeFileSync(script, PLACE_PS1); } catch (e) { log.warn('games: helper not written', e.message); return; }
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
+    '-TargetPid', String(child.pid), '-Mode', mode, '-X', String(r.x), '-Y', String(r.y), '-W', String(r.width), '-H', String(r.height), '-Keys', vkList(sys.hotkey) || ''];
+  execFile('powershell.exe', args, { windowsHide: true, timeout: 60000 }, err => { if (err && !err.killed) log.warn('games: window placement', err.message); });
+}
+
+async function launch(systemId, gameId) {
+  if (running) throw Object.assign(new Error('A game is already running.'), { code: 'GAME_RUNNING' });
+  const sys = SYSTEMS.find(s => s.id === systemId);
+  if (!sys) throw new Error('Unknown system');
+  if (!cache) await scan();
+  const info = cache.systems.find(s => s.id === systemId);
+  if (!info || !info.exe) throw Object.assign(new Error(`${sys.emulator} wasn't found in ${path.join(settings().root, sys.folder)}.`), { code: 'NO_EMULATOR' });
+  const game = gameId ? cache.games.get(gameId) : null;
+  if (gameId && !game) throw Object.assign(new Error('That game is no longer in the folder. Refresh the Games tab.'), { code: 'NO_GAME' });
+  if (!game && !sys.bare) throw Object.assign(new Error(`${sys.emulator} needs a game to start.`), { code: 'NEEDS_GAME' });
+  const mode = modeFor(sys);
+  const args = game ? sys.args(game.path, mode) : [];
+  const child = spawn(info.exe, args, { cwd: path.dirname(info.exe), stdio: 'ignore', windowsHide: false });
+  running = { child, system: sys.id, title: game ? game.title : sys.emulator, startedAt: Date.now() };
+  notify({ running: true, system: sys.id, title: running.title });
+  child.once('error', e => { log.warn('games: start failed', e.message); done(); });
+  child.once('exit', () => done());
+  const done = () => {
+    if (!running || running.child !== child) return;
+    running = null;
+    notify({ running: false });
+    const win = getWin();
+    if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.webContents.focus(); }
+  };
+  placeWindow(child, sys, mode);
+  return { running: true, title: running.title };
+}
+
+// Closes the emulator the way its close button would (so it saves), then forcibly.
+function quit() {
+  if (!running) return false;
+  const { child } = running;
+  if (process.platform === 'win32') {
+    execFile('taskkill', ['/PID', String(child.pid), '/T'], { windowsHide: true }, () => {});
+    setTimeout(() => { if (running && running.child === child) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {}); }, 8000);
+  } else child.kill();
+  return true;
+}
+
+function setRoot(root) {
+  store.update('games', g => ({ ...(g || {}), root }));
+  return scan();
+}
+function setMode(systemId, mode) {
+  const sys = SYSTEMS.find(s => s.id === systemId);
+  if (!sys || !sys.modes.includes(mode)) throw new Error('BAD_MODE');
+  store.update('games', g => ({ ...(g || {}), modes: { ...((g && g.modes) || {}), [systemId]: mode } }));
+  return scan();
+}
+
+function init(win, send) { getWin = () => win; notify = send; }
+const status = () => ({ root: settings().root, running: running ? { system: running.system, title: running.title } : null });
+
+module.exports = { SYSTEMS, init, list, scan, launch, quit, setRoot, setMode, status, fileFor, titleOf };

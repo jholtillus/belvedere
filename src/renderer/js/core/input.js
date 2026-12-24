@@ -109,6 +109,17 @@ function padAction(i) {
 }
 let polling = false;
 let away = false; // a streaming window had the controller
+// While a game is running (its emulator in front), holding View + Menu for a
+// second quits it.
+let gameRunning = false, comboSince = null;
+if (api.games && api.games.onState) api.games.onState(st => { gameRunning = Boolean(st && st.running); comboSince = null; });
+function quitCombo(pads, t) {
+  if (!gameRunning) return;
+  const down = pads.some(p => p.buttons[8] && p.buttons[8].pressed && p.buttons[9] && p.buttons[9].pressed);
+  if (!down) { comboSince = null; return; }
+  if (comboSince === null) comboSince = t;
+  else if (t - comboSince > 1000 && comboSince !== -1) { comboSince = -1; api.games.quit().catch(() => {}); }
+}
 // Animation frames stop while the window is covered (the black screen), so poll
 // on a timer then: the controller must still be able to lift it.
 const nextPoll = () => document.hidden ? setTimeout(() => poll(performance.now()), 16) : requestAnimationFrame(poll);
@@ -129,7 +140,7 @@ function readPads(t) {
   // While a streaming window has focus, the controller belongs to that window.
   // Buttons still down when Belvedere gets it back (the Back that closed a YouTube
   // video) are not new presses: they count only once let go and pressed again.
-  if (!document.hasFocus()) { held.clear(); away = true; return; }
+  if (!document.hasFocus()) { held.clear(); away = true; quitCombo(pads, t); return; }
   if (away) {
     away = false;
     for (const pad of pads) {

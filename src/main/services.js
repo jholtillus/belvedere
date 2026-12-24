@@ -12,6 +12,7 @@ const ads = require('./ads');
 const loader = require('./loader');
 const autoplay = require('./autoplay');
 const quick = require('./quick');
+const log = require('./logger');
 const fs = require('fs');
 
 // castlabs EVS writes the VMP signature next to the executable. Netflix refuses
@@ -179,6 +180,15 @@ function openWindow(id, url, { fullscreen, parent }) {
   win.webContents.on('dom-ready', () => {
     win.webContents.insertCSS('html, body { scrollbar-width: none !important; } ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }', { cssOrigin: 'user' }).catch(() => {});
   });
+  // A page that stops answering (a frozen video) is written to the log, and
+  // reloaded if it hasn't recovered after 20 seconds.
+  let hung = null;
+  win.webContents.on('unresponsive', () => {
+    log.warn(`${id}: page not responding`);
+    clearTimeout(hung);
+    hung = setTimeout(() => { if (!win.isDestroyed()) { log.warn(`${id}: page reloaded after not responding`); win.webContents.forcefullyCrashRenderer(); } }, 20000); // reloaded by main.js (render-process-gone)
+  });
+  win.webContents.on('responsive', () => { if (hung) { clearTimeout(hung); hung = null; log.info(`${id}: page responding again`); } });
   win.once('ready-to-show', () => win.show());
   win.loadURL(url);
   return win;

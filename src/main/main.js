@@ -28,6 +28,15 @@ let widevine = 'unknown'; // ready | unavailable | missing (not the castlabs bui
   const off = app.commandLine.getSwitchValue('disable-features');
   app.commandLine.appendSwitch('disable-features', [off, 'CalculateNativeWinOcclusion'].filter(Boolean).join(','));
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+  // Video is drawn through Chromium's own compositor, not handed to a Windows
+  // hardware overlay: on some graphics drivers the overlay stops updating (a
+  // black or frozen picture while the sound and time go on) when another window,
+  // such as the ad cover, passes over it.
+  app.commandLine.appendSwitch('disable-direct-composition-video-overlays');
+  // Videos are never paused or their picture dropped for being out of sight.
+  app.commandLine.appendSwitch('disable-background-media-suspend');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 }
 
 // One Belvedere at a time: a second launch (e.g. a desktop shortcut pressed twice) focuses the first.
@@ -100,6 +109,12 @@ function createWindow() {
   // Graphics and video crashes are written to the log (a frozen or black video).
   if (!app.__belvedereCrashLog) {
     app.__belvedereCrashLog = true;
+    // The graphics card and how video is decoded, for the log.
+    app.getGPUInfo('complete').catch(() => app.getGPUInfo('basic')).then(g => {
+      const dev = (g.gpuDevice || []).find(d => d.active) || (g.gpuDevice || [])[0] || {};
+      const st = app.getGPUFeatureStatus();
+      log.info(`Graphics: ${dev.deviceString || `${(dev.vendorId || 0).toString(16)}:${(dev.deviceId || 0).toString(16)}`} driver ${dev.driverVersion || '?'}; video decode ${st.video_decode}, compositing ${st.gpu_compositing}`);
+    }).catch(e => log.warn(`Graphics: not read (${e.message})`));
     app.on('child-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') log.error(`${d.type} process gone: ${d.reason}${d.exitCode != null ? ` (${d.exitCode})` : ''}${d.name ? ` ${d.name}` : ''}`); });
     app.on('render-process-gone', (_e, wc, d) => { if (wc !== win.webContents && d.reason !== 'clean-exit') { log.error(`Service page gone: ${d.reason} (${(() => { try { return new URL(wc.getURL()).hostname; } catch { return '?'; } })()})`); if (!wc.isDestroyed()) wc.reload(); } });
   }

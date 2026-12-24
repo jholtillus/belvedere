@@ -31,7 +31,7 @@ if (/^accounts\.(google|youtube)\.com$/.test(location.hostname)) {
 // Players built from web components (Disney+, HBO Max) can hide their controls,
 // ad label included, in closed shadow roots. Keep every shadow root open so the
 // ad watcher below can read the label. Changes nothing the viewer sees.
-if (!/^accounts\.(google|youtube)\.com$/.test(location.hostname)) {
+if (!/(^|\.)(google|youtube)\.com$/.test(location.hostname)) {
   try {
     contextBridge.executeInMainWorld({
       func: () => {
@@ -42,43 +42,20 @@ if (!/^accounts\.(google|youtube)\.com$/.test(location.hostname)) {
   } catch { /* older Electron */ }
 }
 
-// ---- YouTube: ads removed from the player's data ----
-// What a typical ad blocker does on YouTube (uBlock Origin's YouTube filters):
-// ad placements are taken out of the video data the page receives, so the
-// player has no ads to play. Only with ad reduction on for YouTube (Settings →
-// Streaming). Ads that still get through are sped past and skipped (below).
+// ---- YouTube ----
+// Belvedere changes nothing in YouTube's video data and blocks none of its
+// requests (YouTube stalls playback when it detects either). Ads are covered
+// (ads.js) and skipped when YouTube offers it (below).
 const IS_YOUTUBE = /(^|\.)youtube\.com$/.test(location.hostname) && !/^accounts\./.test(location.hostname);
-let ytAdFree = false;
+
+// "Video paused. Continue watching?": YouTube pauses after a long time without
+// a key or mouse press, which a TV doesn't give it. It reads the time of the
+// last press from window._lact; that is kept current, and the question is
+// answered Yes if it is asked anyway (below).
 if (IS_YOUTUBE) {
-  try { ytAdFree = Boolean(ipcRenderer.sendSync('svc:ytAdFree')); } catch { /* off */ }
-  if (ytAdFree) {
-    try {
-      contextBridge.executeInMainWorld({
-        func: () => {
-          const KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
-          const hasAds = o => o && typeof o === 'object' && (KEYS.some(k => k in o) || (o.playerResponse && typeof o.playerResponse === 'object'));
-          const prune = o => {
-            try {
-              if (Array.isArray(o)) { for (const x of o) prune(x); return o; }
-              if (!o || typeof o !== 'object') return o;
-              for (const k of KEYS) if (k in o) delete o[k];
-              if (o.playerResponse && typeof o.playerResponse === 'object') prune(o.playerResponse);
-            } catch { /* leave it */ }
-            return o;
-          };
-          // Native-looking replacements, so the page's own checks see the originals.
-          const toStr = Function.prototype.toString, fakes = new WeakMap();
-          Function.prototype.toString = function () { return fakes.has(this) ? fakes.get(this) : toStr.call(this); };
-          fakes.set(Function.prototype.toString, toStr.call(toStr));
-          const swap = (obj, key, make) => { const orig = obj[key]; const f = make(orig); fakes.set(f, toStr.call(orig)); obj[key] = f; };
-          let ipr;
-          try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => ipr, set: v => { ipr = prune(v); } }); } catch { /* defined already */ }
-          swap(JSON, 'parse', orig => function parse() { const r = orig.apply(this, arguments); return hasAds(r) ? prune(r) : r; });
-          swap(Response.prototype, 'json', orig => function json() { return orig.call(this).then(r => (hasAds(r) ? prune(r) : r)); });
-        }
-      });
-    } catch { /* older Electron */ }
-  }
+  try {
+    contextBridge.executeInMainWorld({ func: () => { const now = () => { try { window._lact = Date.now(); } catch { /* not yet */ } }; now(); setInterval(now, 30000); } });
+  } catch { /* older Electron */ }
 }
 
 // ---- YouTube: no AV1 ----
@@ -337,6 +314,7 @@ function detectAd() {
     const v = yt.querySelector('video');
     return { text: 'YouTube ad', remaining: left ?? (v && v.duration ? Math.round((v.duration - v.currentTime) / (v.playbackRate || 1)) : null) };
   }
+  if (IS_YOUTUBE) return null; // the mark above is all YouTube needs: no scan of its (large) page
   const roots = allRoots();
   for (const [labelSel, timeSel] of KNOWN_ADS) {
     // A label that is showing, or failing that one whose own timer holds a time.
@@ -399,7 +377,7 @@ function watchAds() {
 // and the Skip button is pressed (with a real click, which YouTube requires) as
 // soon as it appears. Ads are never sped up or jumped through: YouTube stalls or
 // blacks out playback when they are. The sound setting goes back when it ends.
-let ytSped = null; // { video, rate } while an ad is being sped up
+let ytAd = null; // { since } while an ad shows
 let ytSkipAt = 0;
 function ytAds() {
   try {
@@ -407,8 +385,7 @@ function ytAds() {
     const ad = player && player.classList.contains('ad-showing');
     const v = player && player.querySelector('video');
     if (ad && v) {
-      if (!ytSped) { ytSped = { video: v, muted: v.muted }; ytLog(`ad (${Math.round(v.duration || 0)} s)`); }
-      v.muted = true;
+      if (!ytAd) { ytAd = { since: Date.now() }; ytLog(`ad started at ${Math.round(ytStall.content)} s`); }
       const skip = [...player.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button, button[id^="skip-button"], .videoAdUiSkipButton')]
         .find(b => { const r = b.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).display !== 'none'; });
       if (skip && Date.now() - ytSkipAt > 1200) {
@@ -416,10 +393,10 @@ function ytAds() {
         const r = skip.getBoundingClientRect();
         ipcRenderer.send('ad:skip', Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
       }
-    } else if (ytSped) {
-      const { video, muted } = ytSped;
-      ytSped = null;
-      if (video.isConnected) video.muted = Boolean(muted);
+    } else if (ytAd) {
+      ytLog(`ad ended after ${Math.round((Date.now() - ytAd.since) / 1000)} s`);
+      ytAd = null;
+      ytStall.adEnded = Date.now();
     }
     // Banner ads over the picture: closed.
     for (const b of document.querySelectorAll('.ytp-ad-overlay-close-button, .ytp-ad-overlay-close-container button')) b.click();
@@ -430,16 +407,33 @@ function ytAds() {
 // On /watch the player fills the window and nothing else of the page shows:
 // no header, related videos, comments, end-screen suggestions, cards or pause
 // overlays, and the next video doesn't start by itself.
+// The rest of the page is taken out (not drawn, and its thumbnails and comments
+// not loaded) rather than hidden, and YouTube's own dialogs ("Continue
+// watching?", sign-in prompts) show over the player so they can be answered.
 const EMBED_CSS = `
   html, body { background: #000 !important; overflow: hidden !important; }
-  body *:not(#movie_player):not(#movie_player *) { visibility: hidden !important; }
-  :has(#movie_player) { transform: none !important; contain: none !important; filter: none !important; will-change: auto !important; }
-  #movie_player { visibility: visible !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; z-index: 2147483000 !important; background: #000 !important; }
+  #masthead-container, ytd-masthead, tp-yt-app-drawer, ytd-mini-guide-renderer, ytd-watch-flexy #secondary, ytd-watch-flexy #below,
+  ytd-watch-flexy #chat, ytd-watch-flexy #panels, ytd-watch-flexy #related, ytd-comments, ytd-merch-shelf-renderer { display: none !important; }
+  #movie_player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; z-index: 2147483000 !important; background: #000 !important; }
   #movie_player .html5-video-container, #movie_player video.html5-main-video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; }
   #movie_player video.html5-main-video { object-fit: contain !important; }
   #movie_player .ytp-chrome-bottom { width: calc(100% - 24px) !important; left: 12px !important; }
   #movie_player :is(.ytp-endscreen-content, .ytp-ce-element, .ytp-cards-teaser, .ytp-cards-button, .ytp-pause-overlay, .ytp-pause-overlay-container, .ytp-suggested-action, .ytp-featured-product, .iv-branding, .annotation, .ytp-paid-content-overlay, .ytp-chrome-top-buttons, .ytp-watch-later-button, .ytp-share-button, .ytp-miniplayer-button, .ytp-size-button, .ytp-remote-button, .ytp-pip-button, .ytp-autonav-endscreen-countdown-overlay, .ytp-autonav-endscreen-upnext-container, .ytp-videowall-still, .ytp-show-cards-title .ytp-title-channel, .ytp-impression-link, .ytp-youtube-button, .ytp-autonav-toggle-button-container, .ytp-button[data-tooltip-target-id="ytp-autonav-toggle-button"]) { display: none !important; }
+  ytd-popup-container tp-yt-paper-dialog, ytd-popup-container tp-yt-iron-dropdown, tp-yt-iron-overlay-backdrop { z-index: 2147483600 !important; }
 `;
+// The player's parents may be drawn as layers (transform, contain), which would
+// keep the player inside them; that is turned off on them while a video shows.
+const ytFlat = []; // [element, previous inline style]
+function ytFlatten(on) {
+  if (!on) { for (const [el, prev] of ytFlat.splice(0)) { if (prev === null) el.removeAttribute('style'); else el.setAttribute('style', prev); } return; }
+  const player = document.getElementById('movie_player');
+  if (!player || ytFlat.some(([el]) => el === player.parentElement)) return;
+  ytFlatten(false);
+  for (let el = player.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+    ytFlat.push([el, el.getAttribute('style')]);
+    for (const k of ['transform', 'contain', 'filter', 'will-change', 'perspective']) el.style.setProperty(k, k === 'will-change' ? 'auto' : 'none', 'important');
+  }
+}
 function ytEmbedMode() {
   const on = location.pathname === '/watch' || location.pathname.startsWith('/live/');
   let style = document.getElementById('__belvedere_embed');
@@ -451,6 +445,7 @@ function ytEmbedMode() {
     window.dispatchEvent(new Event('resize')); // the player measures itself again
     setTimeout(() => window.dispatchEvent(new Event('resize')), 600);
   } else if (!on && style) style.remove();
+  ytFlatten(on);
   if (on) {
     // Autoplay of the next video off (once), and its countdown cancelled if it appears.
     const toggle = document.querySelector('#movie_player .ytp-autonav-toggle-button[aria-checked="true"]');
@@ -461,23 +456,51 @@ function ytEmbedMode() {
     if (player && player.classList.contains('ytp-fullscreen') === false && window.__belvedereLastW !== innerWidth) { window.__belvedereLastW = innerWidth; window.dispatchEvent(new Event('resize')); }
   }
 }
+
+// ---- YouTube: dialogs over the video ----
+// Each new dialog is written to the log. "Continue watching?" is answered Yes.
+let ytDialogSeen = '', ytDialogAnswered = '';
+function ytDialogs() {
+  const open = [...document.querySelectorAll('ytd-popup-container tp-yt-paper-dialog, ytd-enforcement-message-view-model, yt-playability-error-supported-renderers')]
+    .find(d => d.offsetParent !== null || getComputedStyle(d).position === 'fixed' && d.getBoundingClientRect().height > 0);
+  const text = open ? clean(open.innerText).slice(0, 160) : '';
+  if (text && text !== ytDialogSeen) ytLog(`dialog: ${text}`);
+  ytDialogSeen = text;
+  if (!text) ytDialogAnswered = '';
+  if (open && /continue watching|still watching|video paused/i.test(text)) {
+    const yes = open.querySelector('#confirm-button button') || open.querySelector('button[aria-label*="yes" i]') || open.querySelector('#confirm-button');
+    if (yes) { yes.click(); if (ytDialogAnswered !== text) { ytDialogAnswered = text; ytLog('answered "Continue watching?"'); } }
+  }
+  return text;
+}
+
 // ---- YouTube: a video that stops ----
-// If a playing video's time stops moving (the picture frozen or black), it is
-// nudged forward; if it is still stuck, the page is opened again at the same
-// point. At most three reloads in ten minutes.
+// Watched every two seconds while a video should be playing:
+//   the time stops moving (stalled): nudged forward, then the page is opened again;
+//   the time moves but no new picture is drawn (picture frozen): the picture is
+//     redrawn at the same point, then the page is opened again;
+//   paused straight after an ad, or by a dialog: played again.
+// At most three reopenings in ten minutes. Each is written to the log.
 function ytLog(msg) { try { ipcRenderer.send('svc:log', msg); } catch { /* no log */ } }
 function ytInfo(v) {
   let q = '';
-  try { const p = v.getVideoPlaybackQuality(); q = ` frames ${p.totalVideoFrames}, dropped ${p.droppedVideoFrames}`; } catch { /* none */ }
+  try { const p = v.getVideoPlaybackQuality(); q = `, frames ${p.totalVideoFrames}, dropped ${p.droppedVideoFrames}`; } catch { /* none */ }
   return `${v.videoWidth}x${v.videoHeight} at ${Math.round(v.currentTime)} s, ready ${v.readyState}, network ${v.networkState}${q}`;
 }
-const ytStall = { time: -1, since: 0, nudged: false, content: 0, adSince: 0 };
+const ytStall = { time: -1, since: 0, nudged: 0, content: 0, adSince: 0, adEnded: 0, frameAt: 0, frameTime: -1, redrawn: 0, lastPress: 0 };
 const ytWatched = new WeakSet();
+window.addEventListener('keydown', () => { ytStall.lastPress = Date.now(); }, true);
+window.addEventListener('mousedown', () => { ytStall.lastPress = Date.now(); }, true);
+function ytFrames(v) {
+  // A callback for each picture actually drawn.
+  const next = () => { try { v.requestVideoFrameCallback(() => { ytStall.frameAt = Date.now(); ytStall.frameTime = v.currentTime; if (v.isConnected) next(); }); } catch { /* not supported */ } };
+  next();
+}
 function ytReload(at, why) {
   const now = Date.now();
   const key = '__belvedere_yt_reloads';
   const recent = JSON.parse(sessionStorage.getItem(key) || '[]').filter(t => now - t < 10 * 60 * 1000);
-  if (recent.length >= 3) return;
+  if (recent.length >= 3) { if (!ytStall.gaveUp) { ytStall.gaveUp = true; ytLog(`not reopened (${why}): three times already in ten minutes`); } return; }
   const id = new URLSearchParams(location.search).get('v');
   if (!id) return;
   sessionStorage.setItem(key, JSON.stringify([...recent, now]));
@@ -487,28 +510,51 @@ function ytReload(at, why) {
 }
 function ytWatchdog() {
   try {
-    if (location.pathname !== '/watch') { ytStall.time = -1; return; }
+    if (location.pathname !== '/watch' && !location.pathname.startsWith('/live/')) { ytStall.time = -1; return; }
+    const dialog = ytDialogs();
     const player = document.getElementById('movie_player');
     const v = player && player.querySelector('video.html5-main-video');
-    if (v && !ytWatched.has(v)) {
+    if (!v) return;
+    if (!ytWatched.has(v)) {
       ytWatched.add(v);
+      ytFrames(v);
       v.addEventListener('error', () => ytLog(`video error ${v.error ? `${v.error.code} ${v.error.message || ''}` : ''} (${ytInfo(v)})`));
+      v.addEventListener('pause', () => { if (Date.now() - ytStall.lastPress > 3000 && !v.ended) ytLog(`paused, not by a press (${ytInfo(v)})${dialog ? `, dialog: ${dialog}` : ''}`); });
     }
-    // An ad that never ends (the player stuck showing it): reopened where the video was.
-    const ad = player && player.classList.contains('ad-showing');
-    if (ad) { if (!ytStall.adSince) ytStall.adSince = Date.now(); else if (Date.now() - ytStall.adSince > 90000) { ytStall.adSince = 0; ytReload(ytStall.content, 'ad did not end'); } }
-    else ytStall.adSince = 0;
-    if (!v || v.paused || v.ended || v.seeking || ad || document.hidden) { ytStall.time = -1; return; }
-    ytStall.content = v.currentTime;
     const now = Date.now();
-    if (Math.abs(v.currentTime - ytStall.time) > 0.05) { ytStall.time = v.currentTime; ytStall.since = now; ytStall.nudged = false; return; }
+    // An ad that never ends (the player stuck showing it): reopened where the video was.
+    const ad = player.classList.contains('ad-showing');
+    if (ad) { if (!ytStall.adSince) ytStall.adSince = now; else if (now - ytStall.adSince > 90000) { ytStall.adSince = 0; ytReload(ytStall.content, 'ad did not end'); } ytStall.time = -1; return; }
+    ytStall.adSince = 0;
+    // Paused within a few seconds of an ad ending, with no press: played again.
+    if (v.paused && !v.ended && ytStall.adEnded && now - ytStall.adEnded < 8000 && now - ytStall.lastPress > 3000) {
+      ytLog(`paused after the ad: played again (${ytInfo(v)})`);
+      ytStall.adEnded = 0;
+      v.play().catch(e => ytLog(`could not play again: ${e.message}`));
+      return;
+    }
+    if (v.paused || v.ended || v.seeking) { ytStall.time = -1; return; }
+    ytStall.content = v.currentTime;
+    if (Math.abs(v.currentTime - ytStall.time) > 0.05) {
+      if (ytStall.time < 0) { ytStall.frameAt = now; ytStall.redrawn = 0; }
+      ytStall.time = v.currentTime; ytStall.since = now; ytStall.nudged = 0;
+      // Time moving, but no picture drawn for 6 s.
+      if (ytStall.frameAt && now - ytStall.frameAt > 6000 && !document.hidden) {
+        if (!ytStall.redrawn) {
+          ytStall.redrawn = now;
+          ytLog(`picture frozen while the time runs: ${ytInfo(v)}`);
+          try { v.currentTime = v.currentTime; } catch { /* reopened next */ }
+        } else if (now - ytStall.redrawn > 8000) { ytStall.redrawn = 0; ytReload(v.currentTime, 'picture frozen'); }
+      } else if (now - ytStall.frameAt < 2500) ytStall.redrawn = 0;
+      return;
+    }
     const stuck = now - ytStall.since;
     if (stuck > 8000 && !ytStall.nudged) {
-      ytStall.nudged = true;
+      ytStall.nudged = now;
       ytLog(`stalled: ${ytInfo(v)}`);
-      try { v.currentTime = v.currentTime + 0.5; v.play().catch(() => {}); } catch { /* reload next */ }
-    } else if (stuck > 16000) ytReload(v.currentTime, 'stalled');
-  } catch { /* next time */ }
+      try { v.currentTime = v.currentTime + 0.5; v.play().catch(() => {}); } catch { /* reopened next */ }
+    } else if (stuck > 18000) ytReload(v.currentTime, 'stalled');
+  } catch (e) { ytLog(`watchdog: ${e.message}`); }
 }
 
 if (IS_YOUTUBE) {
@@ -517,9 +563,8 @@ if (IS_YOUTUBE) {
   document.addEventListener('yt-navigate-finish', tick, true);
   document.addEventListener('DOMContentLoaded', tick, { once: true });
   setInterval(tick, 700);
+  setTimeout(ytAds, 800); // Skip pressed whenever YouTube offers it, cover or not
 }
-
-if (IS_YOUTUBE) setTimeout(ytAds, 800); // Skip pressed whenever YouTube offers it, cover or not
 
 ipcRenderer.invoke('ad:config').then(cfg => {
   if (!cfg || !cfg.enabled) return;

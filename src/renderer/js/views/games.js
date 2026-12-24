@@ -53,6 +53,27 @@ function systemRow(system) {
       : h('div.game-empty', system.found ? `No games yet. Put ${system.name} games in ${system.folder}.` : `Make the folder ${system.folder} to add ${system.name} games.`));
 }
 
+// Player 1 to 4: a panel for each controller connected, by its slot (the lit
+// quarter of its Xbox button). Outside Windows, the controllers the page sees.
+function padBar() {
+  const bar = h('div.pad-bar', { 'aria-live': 'polite' });
+  let slots = null;
+  const paint = () => {
+    const list = slots || padmode.connectedPads();
+    const on = list.map((v, i) => v ? i + 1 : 0).filter(Boolean);
+    bar.replaceChildren(...(on.length
+      ? on.map(n => h('div.pad-slot', { 'aria-label': `Player ${n} connected` }, icon('gamepad'), h('span', `Player ${n}`)))
+      : [h('span.pad-none', 'No controllers connected')]));
+  };
+  const stopPads = api.games.onPads ? api.games.onPads(st => { if (st && st.slots) { slots = st.slots; paint(); } }) : null;
+  if (api.games.pads) api.games.pads(true).then(st => { if (st && st.source === 'xinput') { slots = st.slots; paint(); } }).catch(() => {});
+  let seen = '';
+  const timer = setInterval(() => { if (slots || !bar.isConnected) return; const now = padmode.connectedPads().join(); if (now !== seen) { seen = now; paint(); } }, 700);
+  const stopWatch = () => clearInterval(timer);
+  paint();
+  return { el: bar, stop: () => { if (stopPads) stopPads(); stopWatch(); if (api.games.pads) api.games.pads(false).catch(() => {}); } };
+}
+
 export async function render(el) {
   const body = h('div');
   const banner = h('div.game-playing', { hidden: true });
@@ -74,7 +95,8 @@ export async function render(el) {
   };
   const stopWatching = padmode.watchController(paintGate);
   const refresh = btn('Refresh', { cls: 'ghost', icon: icon('refresh'), onClick: () => paint(true) });
-  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), refresh), banner, body, gate);
+  const pads = padBar();
+  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), refresh), pads.el, banner, body, gate);
   paintGate();
 
   const paintBanner = () => {
@@ -110,5 +132,5 @@ export async function render(el) {
     const again = was && [...body.querySelectorAll('[data-nav]')].find(x => x.getAttribute('aria-label') === was);
     if (again) focus.focus(again, { scroll: false });
   }) : null;
-  return () => { listeners.delete(paintBanner); stopWatching(); document.body.classList.remove('games-gated'); if (stopChanged) stopChanged(); };
+  return () => { listeners.delete(paintBanner); stopWatching(); pads.stop(); document.body.classList.remove('games-gated'); if (stopChanged) stopChanged(); };
 }

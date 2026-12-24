@@ -310,3 +310,9 @@ html.reduce-motion .game-bg { transition: none; }
 .game-sys-icon svg { width: 3rem; height: 3rem; opacity: .9; }
 .game-sys-tile > strong { margin-top: 0; }
 .game-sys-tile > span:last-child { margin-bottom: auto; }
+
+/* Games: Player 1 to 4 connected */
+.pad-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-height: 3.25rem; margin: 0 0 var(--s-5); }
+.pad-slot { display: inline-flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-5); border-radius: var(--r-lg); background: var(--surface-2, rgba(255, 255, 255, .06)); border: 1px solid color-mix(in srgb, var(--accent, #d9b77a) 45%, transparent); color: var(--text); font-weight: 600; animation: fade-in var(--t-med) var(--ease) backwards; }
+.pad-slot svg { color: var(--accent, #d9b77a); }
+.pad-none { color: var(--text-3, var(--text-2)); font-size: var(--fs-sm); }

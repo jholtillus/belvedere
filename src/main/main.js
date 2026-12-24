@@ -358,6 +358,10 @@ function registerIpc() {
   handle('games:status', () => games.status());
   handle('games:launch', (system, game) => games.launch(system, game));
   handle('games:quit', () => games.quit());
+  // Player 1 to 4 slots in use, while the Games tab is open.
+  const pads = require('./pads');
+  pads.init(payload => win && !win.isDestroyed() && win.webContents.send('games:pads', payload));
+  handle('games:pads', on => pads.watch(Boolean(on)));
   handle('games:details', id => games.details(id));
   handle('games:media', id => games.media(id));
   handle('games:search', (id, text) => games.searchFor(id, text));

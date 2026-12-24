@@ -22,6 +22,8 @@ export async function load() {
 // any of its buttons has been pressed since Belvedere started.)
 export const controllerPresent = () => [...(navigator.getGamepads ? navigator.getGamepads() : [])].some(p => p && p.connected);
 export const needsController = () => !controllerPresent();
+// Controllers the page sees, by their index (up to four).
+export const connectedPads = () => { const l = [...(navigator.getGamepads ? navigator.getGamepads() : [])]; return [0, 1, 2, 3].map(i => Boolean(l[i] && l[i].connected)); };
 
 // fn(present) whenever a controller connects or disconnects; returns a stop function.
 export function watchController(fn) {

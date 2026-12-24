@@ -47,17 +47,19 @@ const SYSTEMS = [
   {
     id: 'xbox', name: 'Xbox', full: 'Xbox', folder: 'system_xbox', color: '#107C10',
     emulator: 'xemu', exe: 'xemu.exe', ext: ['.xiso', '.iso'],
-    // xemu: -dvd_path puts the disc in the drive; -full-screen starts it full screen
-    // (on the main screen) and its window is then moved to Belvedere's screen, which
-    // it follows, staying full screen. No keys are pressed.
-    args: (rom, mode) => [...(mode === 'flag' ? ['-full-screen'] : []), ...(rom ? ['-dvd_path', rom] : [])], modes: ['flag', 'borderless', 'native'], fullscreen: 'flag', hotkey: 'ctrl+alt+f', bare: true
+    // xemu: -dvd_path puts the disc in the drive. Its picture stops updating when
+    // its full-screen window is moved between screens, and goes wrong when its
+    // frame is removed, so by default it stays an ordinary window, moved and sized
+    // (as by hand) so that its picture exactly covers Belvedere's screen, with its
+    // frame just outside it and its menu bar hidden.
+    args: (rom, mode) => [...(mode === 'flag' ? ['-full-screen'] : []), ...(rom ? ['-dvd_path', rom] : [])], modes: ['fill', 'flag', 'borderless', 'native'], fullscreen: 'fill', hotkey: 'ctrl+alt+f', bare: true
   }
 ];
 
 const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp'];
 const settings = () => ({ root: 'C:\\emulation', modes: {}, ...(store.get('games') || {}) });
-const MODES_REV = 2; // N64 and Xbox defaults changed: their earlier saved choices are dropped once
-const savedModes = g => ((g.modesRev || 0) < MODES_REV ? (({ n64, xbox, ...rest }) => rest)(g.modes || {}) : (g.modes || {}));
+const MODES_REV = 3; // defaults changed: earlier saved choices for these are dropped once
+const savedModes = g => { const rev = g.modesRev || 0, m = { ...(g.modes || {}) }; if (rev < 2) delete m.n64; if (rev < 3) delete m.xbox; return m; };
 const modeFor = sys => { const m = savedModes(settings())[sys.id]; return sys.modes.includes(m) ? m : sys.fullscreen; };
 const idFor = file => crypto.createHash('sha1').update(file.toLowerCase()).digest('hex').slice(0, 16);
 
@@ -269,6 +271,20 @@ public static class BelvedereWin {
     if (changed || r.Left != x || r.Top != y || r.Right - r.Left != w || r.Bottom - r.Top != hh)
       SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0020 | 0x0040);
   }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  // An ordinary window, frame kept, sized so its inside exactly covers the screen.
+  // True once it does.
+  public static bool Fill(IntPtr h, int x, int y, int w, int hh) {
+    if (IsZoomed(h) || IsIconic(h)) ShowWindow(h, 9);
+    RECT wr = Rect(h), cr; GetClientRect(h, out cr);
+    POINT p = new POINT(); ClientToScreen(h, ref p);
+    if (p.X == x && p.Y == y && cr.Right == w && cr.Bottom == hh) return true;
+    int l = p.X - wr.Left, t = p.Y - wr.Top, r = wr.Right - (p.X + cr.Right), b = wr.Bottom - (p.Y + cr.Bottom);
+    SetWindowPos(h, IntPtr.Zero, x - l, y - t, w + l + r, hh + t + b, 0x0004 | 0x0040);
+    return false;
+  }
   public static void Center(IntPtr h, int x, int y, int w, int hh) {
     ShowWindow(h, 9);
     RECT r = Rect(h); int ww = Math.Min(r.Right - r.Left, w), wh = Math.Min(r.Bottom - r.Top, hh);
@@ -332,6 +348,18 @@ if ($Mode -eq 'borderless') {
   Start-Sleep -Milliseconds 500
   [BelvedereWin]::Front($h)
   if ($Keys) { [BelvedereWin]::Press($Keys) }
+} elseif ($Mode -eq 'fill') {
+  # Moved onto the screen first (as if dragged), then sized; again until it fits,
+  # since the frame changes size between screens with different scaling.
+  [BelvedereWin]::Center($h, $X, $Y, $W, $H)
+  Start-Sleep -Milliseconds 400
+  $fits = 0
+  for ($i = 0; $i -lt 40 -and $fits -lt 3; $i++) {
+    $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
+    if ([BelvedereWin]::Fill($h, $X, $Y, $W, $H)) { $fits++ } else { $fits = 0 }
+    if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) }
+    Start-Sleep -Milliseconds 400
+  }
 } elseif ($Mode -eq 'move') {
   # Started full screen on the main screen by its own option: wait for that, then
   # move the full-screen window onto Belvedere's screen.
@@ -403,7 +431,7 @@ function stopQuitWatch() { if (quitWatcher) { try { quitWatcher.kill(); } catch 
 // in full screen" option is on; it is turned on in its settings file.
 function prepare(sys, exe, mode) {
   if (sys.id === 'n64' && mode === 'borderless') return prepareProject64(exe);
-  if (sys.id === 'xbox') return prepareXemu(exe);
+  if (sys.id === 'xbox') return prepareXemu(exe, mode);
   if (sys.id !== 'nes' || !/qfceux/i.test(path.basename(exe))) return;
   const os = require('os');
   const dirs = [process.env.FCEUX_HOME && path.join(process.env.FCEUX_HOME, '.fceux'), path.dirname(exe), path.dirname(path.dirname(exe)), path.join(os.homedir(), '.fceux'), process.env.APPDATA && path.join(process.env.APPDATA, 'fceux'), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'fceux')].filter(Boolean);
@@ -487,7 +515,7 @@ function prepareProject64(exe) {
 // animation; its ordinary full screen follows the move. The startup animation is
 // skipped, and full screen is left to Belvedere's launch. Its settings file is
 // next to xemu.exe (portable) or in AppData\Roaming\xemu\xemu.
-function prepareXemu(exe) {
+function prepareXemu(exe, mode) {
   const files = [path.join(path.dirname(exe), 'xemu.toml'), process.env.APPDATA && path.join(process.env.APPDATA, 'xemu', 'xemu', 'xemu.toml')].filter(Boolean);
   const file = files.find(f => fs.existsSync(f));
   if (!file) return;
@@ -496,6 +524,8 @@ function prepareXemu(exe) {
       let n = iniSet(t, 'general', 'skip_boot_anim', 'true');
       n = iniSet(n, 'display.window', 'fullscreen_exclusive', 'false');
       n = iniSet(n, 'display.window', 'fullscreen_on_startup', 'false');
+      // Filling the screen as a window: its menu bar would show along the top.
+      if (mode === 'fill') n = iniSet(n, 'display.ui', 'show_menubar', 'false');
       return n;
     });
   } catch (e) { log.warn(`games: xemu settings: ${e.message}`); }

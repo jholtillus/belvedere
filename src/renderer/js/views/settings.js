@@ -541,7 +541,7 @@ const YT_ERRORS = {
   YT_ALREADY: 'That channel is already on the list.',
   YT_OFFLINE: 'YouTube couldn’t be reached. Check the connection and try again.'
 };
-const MODE_LABEL = { borderless: 'Fill the screen (frameless window)', native: 'Emulator’s own full screen', flag: 'Emulator’s own full screen, from the start' };
+const MODE_LABEL = { fill: 'Fill the screen (window, frame outside the screen)', borderless: 'Fill the screen (frameless window)', native: 'Emulator’s own full screen', flag: 'Emulator’s own full screen, from the start' };
 async function gamesSection(body, repaint) {
   const [st, systems] = await Promise.all([api.games.status().catch(() => ({ root: 'C:\\emulation' })), api.games.list({ refresh: true }).catch(() => [])]);
   const act = fn => async () => { try { await fn(); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } };

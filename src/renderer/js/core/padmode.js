@@ -1,43 +1,50 @@
-// Games need a game controller. With Belvedere set to the remote (Settings →
-// Remote), the Games tab asks for a controller and waits for a press on one.
-// Once a controller has been used there, leaving Games asks once whether to go
-// back to the remote; keeping the controller switches the setting to it.
+// Games need a game controller. The Games tab is covered (and can't be used)
+// while no controller is connected; with one connected it works as usual.
+// If Belvedere is set to the remote and a controller was used on the Games
+// pages, leaving them asks once whether to go back to the remote; keeping the
+// controller switches the setting to it.
 import { h, btn } from './dom.js';
 import { api } from './bridge.js';
 import { openOverlay } from './ui.js';
 import * as input from './input.js';
 
 let device = null;   // 'remote' | 'xbox' (the setting)
-let active = false;  // a controller was taken up on the Games tab
-const waiting = new Set();
+let used = false;    // a controller was used on the Games pages
+let onGames = false;
+const GAME_PAGES = new Set(['games', 'game']);
 
 export async function load() {
   try { device = (await api.settings.get()).remote.device || 'remote'; } catch { device = 'remote'; }
   return device;
 }
-export const needsController = () => device !== 'xbox' && !active;
 
-// fn runs on the first controller press (on the Games tab).
-export function waitForController(fn) { waiting.add(fn); return () => waiting.delete(fn); }
-input.onRaw(e => {
-  if (e.code !== 'gamepad' || !waiting.size) return;
-  active = true;
-  const fns = [...waiting]; waiting.clear();
-  for (const fn of fns) fn();
-});
+// A controller Windows reports as connected. (Chromium lists a controller once
+// any of its buttons has been pressed since Belvedere started.)
+export const controllerPresent = () => [...(navigator.getGamepads ? navigator.getGamepads() : [])].some(p => p && p.connected);
+export const needsController = () => !controllerPresent();
 
-// Called on every page change: leaving Games after taking up the controller.
-const GAME_PAGES = new Set(['games', 'game']);
+// fn(present) whenever a controller connects or disconnects; returns a stop function.
+export function watchController(fn) {
+  let was = controllerPresent();
+  const check = () => { const now = controllerPresent(); if (now !== was) { was = now; fn(now); } };
+  const timer = setInterval(check, 500);
+  window.addEventListener('gamepadconnected', check);
+  window.addEventListener('gamepaddisconnected', check);
+  return () => { clearInterval(timer); window.removeEventListener('gamepadconnected', check); window.removeEventListener('gamepaddisconnected', check); };
+}
+
+input.onRaw(e => { if (e.code === 'gamepad' && onGames) used = true; });
+
 let asking = false;
 export function pageChanged(name) {
-  if (!active || device === 'xbox' || GAME_PAGES.has(name) || asking) return;
+  onGames = GAME_PAGES.has(name);
+  if (onGames || !used || device === 'xbox' || asking) return;
   asking = true;
+  let done = false;
   const finish = async keepController => {
-    if (done) return; done = true; asking = false; ov.close();
-    active = false;
+    if (done) return; done = true; asking = false; used = false; ov.close();
     if (keepController) { try { await api.settings.setDevice('xbox'); device = 'xbox'; } catch { /* stays as it was */ } }
   };
-  let done = false;
   const ov = openOverlay(h('div.modal',
     h('h3', 'Go back to the remote?'),
     h('p', 'You used a game controller on the Games tab. Use the remote again, or keep using the controller everywhere (as if it were chosen in Settings → Remote).'),
@@ -47,4 +54,4 @@ export function pageChanged(name) {
   ), { onClose: () => finish(false) });
 }
 // The setting changed in Settings → Remote.
-export function setDevice(d) { device = d; if (d === 'xbox') active = false; }
+export function setDevice(d) { device = d; if (d === 'xbox') used = false; }

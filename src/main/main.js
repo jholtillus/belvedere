@@ -351,7 +351,7 @@ function registerIpc() {
   handle('yt:channels', () => youtube.list());
   // Games: emulators and their games (games.js).
   const games = require('./games');
-  games.init(win, (payload, channel = 'games:state') => win && !win.isDestroyed() && win.webContents.send(channel, payload));
+  games.init(() => win, (payload, channel = 'games:state') => win && !win.isDestroyed() && win.webContents.send(channel, payload));
   handle('games:list', opts => games.list(opts));
   handle('games:status', () => games.status());
   handle('games:launch', (system, game) => games.launch(system, game));

@@ -20,8 +20,9 @@ const igdb = require('./igdb');
 const SYSTEMS = [
   {
     id: 'nes', name: 'NES', full: 'Nintendo Entertainment System', folder: 'system_nes', color: '#C8102E',
-    emulator: 'FCEUX', exe: 'fceux64.exe', ext: ['.nes'],
-    args: rom => [rom], modes: ['borderless', 'native'], fullscreen: 'borderless', hotkey: 'alt+enter', bare: true
+    // The Qt FCEUX (bin\qfceux.exe) or the older Windows one; Alt+Enter is full screen in both.
+    emulator: 'FCEUX', exe: [path.join('bin', 'qfceux.exe'), 'qfceux.exe', 'fceux64.exe', 'fceux.exe'], ext: ['.nes'],
+    args: rom => [rom], modes: ['native', 'borderless'], fullscreen: 'native', hotkey: 'alt+enter', bare: true
   },
   {
     id: 'n64', name: 'Nintendo 64', full: 'Nintendo 64', folder: 'system_n64', color: '#1F7A3E',
@@ -37,8 +38,10 @@ const SYSTEMS = [
   {
     id: 'xbox', name: 'Xbox', full: 'Xbox', folder: 'system_xbox', color: '#107C10',
     emulator: 'xemu', exe: 'xemu.exe', ext: ['.xiso', '.iso'],
-    // xemu: -dvd_path puts the disc in the drive; Ctrl+Alt+F is its full-screen key.
-    args: rom => (rom ? ['-dvd_path', rom] : []), modes: ['native', 'borderless'], fullscreen: 'native', hotkey: 'ctrl+alt+f', bare: true
+    // xemu: -dvd_path puts the disc in the drive. Its full-screen key (Ctrl+Alt+F)
+    // starts with Ctrl+Alt, which is also its "grab the mouse and keyboard" key, so
+    // by default its window is stretched over the screen instead.
+    args: rom => (rom ? ['-dvd_path', rom] : []), modes: ['borderless', 'native'], fullscreen: 'borderless', hotkey: 'ctrl+alt+f', bare: true
   }
 ];
 
@@ -67,11 +70,14 @@ async function walk(dir, exts, depth = 4, out = []) {
 
 // The emulator: where it was said to be, else found by name inside the system's folder.
 async function findExe(sys, dir) {
-  const want = path.join(dir, sys.exe);
-  if (fs.existsSync(want)) return want;
-  const name = path.basename(sys.exe).toLowerCase();
-  const found = (await walk(dir, ['.exe'], 3)).find(f => path.basename(f).toLowerCase() === name);
-  return found || null;
+  const names = [].concat(sys.exe);
+  for (const n of names) { const want = path.join(dir, n); if (fs.existsSync(want)) return want; }
+  const exes = await walk(dir, ['.exe'], 3);
+  for (const n of names) {
+    const found = exes.find(f => path.basename(f).toLowerCase() === path.basename(n).toLowerCase());
+    if (found) return found;
+  }
+  return null;
 }
 
 // Box art: an image with the game's file name, beside it or in a covers/boxart folder.
@@ -293,7 +299,7 @@ function placeWindow(child, sys, mode) {
   if (process.platform !== 'win32' || mode === 'flag') return;
   const win = getWin();
   const display = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
-  const r = screen.dipToScreenRect(null, display.bounds);
+  const r = screen.dipToScreenRect(win && !win.isDestroyed() ? win : null, display.bounds);
   const script = path.join(app.getPath('userData'), 'games-window.ps1');
   try { fs.writeFileSync(script, PLACE_PS1); } catch (e) { log.warn('games: helper not written', e.message); return; }
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
@@ -351,7 +357,8 @@ function setMode(systemId, mode) {
   return scan();
 }
 
-function init(win, send) { getWin = () => win; notify = send; }
+// getter: Belvedere's window, which is made after this is set up.
+function init(getter, send) { getWin = getter; notify = send; }
 const status = () => ({ root: settings().root, running: running ? { system: running.system, title: running.title } : null });
 
 module.exports = { SYSTEMS, init, list, scan, launch, quit, setRoot, setMode, status, fileFor, titleOf, details, searchFor, setMatch, rematch, matchAll };

@@ -267,11 +267,6 @@ html.reduce-motion .hero-bg, html.reduce-motion .hero-body { transition: none; }
 .game-empty { align-self: center; color: var(--text-3); }
 .game-playing { display: flex; align-items: center; gap: var(--s-3); margin: 0 var(--gutter) var(--s-5); padding: var(--s-3) var(--s-4); border-radius: 12px; background: var(--accent-soft); color: var(--text-1); }
 .game-playing .sub { color: var(--text-2); font-size: var(--fs-sm); }
-.game-gate { display: flex; align-items: center; gap: var(--s-5); margin: 0 0 var(--s-6); padding: var(--s-5) var(--s-6); border-radius: 14px; background: var(--surface-2); border: 1px solid var(--accent-line); }
-.game-gate h3 { margin-bottom: var(--s-2); }
-.game-gate p { color: var(--text-2); max-width: 46rem; }
-.game-gate-icon svg { width: 3rem; height: 3rem; color: var(--accent); }
-.is-locked { opacity: .45; filter: saturate(.6); }
 .game-poster { max-width: 18rem; }
 .game-details .genre-line { color: var(--text-2); }
 .game-file { color: var(--text-3); font-size: var(--fs-sm); }
@@ -287,3 +282,15 @@ html.reduce-motion .hero-bg, html.reduce-motion .hero-body { transition: none; }
 .source-result img, .source-noart { width: 3rem; height: 4.25rem; object-fit: cover; border-radius: 6px; flex: none; background: var(--surface-3, #222); display: grid; place-items: center; }
 .source-text { display: flex; flex-direction: column; gap: 2px; }
 .source-text span { color: var(--text-3); font-size: var(--fs-sm); }
+
+/* No controller: the Games page is covered, darkened and can't be used. */
+.game-gate { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; place-items: center; background: rgba(6, 8, 12, .82); backdrop-filter: blur(6px) grayscale(.4); }
+.game-gate[hidden] { display: none; }
+.game-gate-card { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); text-align: center; max-width: 34rem; padding: var(--s-7) var(--s-7) var(--s-6); border-radius: 18px; background: var(--surface-2); border: 1px solid var(--accent-line); }
+.game-gate-card p { color: var(--text-2); }
+.game-gate-icon svg { width: 3.5rem; height: 3.5rem; color: var(--accent); }
+/* The last game in a row scrolls fully into view. */
+.game-row .row-track { margin-right: 0; padding-right: var(--s-5); scroll-padding-right: var(--s-5); }
+.services-note { color: var(--text-3); margin-bottom: var(--s-5); }
+.game-playing[hidden] { display: none; }
+.game-sys-icon { width: 5rem; height: 5rem; }

@@ -2,7 +2,7 @@
 // right, in the order of their names. Choosing a game opens its page (Play,
 // Change source title); choosing the system opens the emulator on its own.
 // Holding View + Menu on the controller quits the game. Games need a game
-// controller: with Belvedere set to the remote, the tab waits for one.
+// controller: while none is connected the page is covered.
 import { h, btn, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
@@ -33,7 +33,9 @@ function gameCard(system, g) {
 const placeholder = (system, g) => h('div.game-placeholder', { style: { background: `linear-gradient(160deg, hsl(${hue(g.title)} 30% 26%), ${system.color} 140%)` } }, h('span', g.title));
 
 function systemTile(system) {
-  const pic = system.icon ? h('img.game-sys-icon', { src: system.icon, alt: '' }) : h('span.game-sys-icon', icon('gamepad'));
+  // The system's own icon.png if there is one, else the emulator's icon.
+  const pic = h('img.game-sys-icon', { src: system.icon || `assets/emulators/${system.id}.png`, alt: '' });
+  pic.addEventListener('error', () => pic.replaceWith(h('span.game-sys-icon', icon('gamepad'))), { once: true });
   const sub = !system.found ? 'Folder not found' : !system.ready ? `${system.emulator} not found` : `${system.games.length} game${system.games.length === 1 ? '' : 's'} · ${system.emulator}`;
   return h('div.game-sys', { 'data-nav-group': '' },
     h('button.game-sys-tile', {
@@ -54,24 +56,25 @@ function systemRow(system) {
 export async function render(el) {
   const body = h('div');
   const banner = h('div.game-playing', { hidden: true });
-  // A controller is needed: until one is pressed, the games can't be chosen.
+  // No controller connected: the page is covered and can't be used until one is.
   await padmode.load();
   const gate = h('div.game-gate', { hidden: true },
-    h('span.game-gate-icon', icon('gamepad')),
-    h('div', h('h3', 'Connect a game controller'), h('p', 'Games are chosen and played with a game controller. Connect one and press any button on it. Other pages keep using the remote.')));
-  let stopWaiting = null;
+    h('div.game-gate-card',
+      h('span.game-gate-icon', icon('gamepad')),
+      h('h3', 'Connect a game controller'),
+      h('p', 'Games are chosen and played with a game controller. Connect one (if it is already on, press any button on it). Other pages keep working with the remote.')));
   const paintGate = () => {
     const need = padmode.needsController();
+    const was = !gate.hidden;
     gate.hidden = !need;
     body.inert = need;
-    body.classList.toggle('is-locked', need);
-    if (need && !stopWaiting) stopWaiting = padmode.waitForController(() => {
-      stopWaiting = null; paintGate();
-      if (el.isConnected) { toast('Game controller ready.'); setTimeout(() => focus.focus(body.querySelector('.card-game') || body.querySelector('[data-nav]')), 0); } // after the press that woke it has been handled
-    });
+    document.body.classList.toggle('games-gated', need);
+    if (need) { const bar = document.querySelector('.topbar'); gate.style.top = `${bar ? bar.getBoundingClientRect().bottom : 0}px`; }
+    if (was && !need && el.isConnected) { toast('Game controller connected.'); setTimeout(() => focus.focus(body.querySelector('.card-game') || body.querySelector('[data-nav]')), 0); }
   };
+  const stopWatching = padmode.watchController(paintGate);
   const refresh = btn('Refresh', { cls: 'ghost', icon: icon('refresh'), onClick: () => paint(true) });
-  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), refresh), gate, banner, body);
+  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), refresh), banner, body, gate);
   paintGate();
 
   const paintBanner = () => {
@@ -107,5 +110,5 @@ export async function render(el) {
     const again = was && [...body.querySelectorAll('[data-nav]')].find(x => x.getAttribute('aria-label') === was);
     if (again) focus.focus(again, { scroll: false });
   }) : null;
-  return () => { listeners.delete(paintBanner); if (stopWaiting) stopWaiting(); if (stopChanged) stopChanged(); };
+  return () => { listeners.delete(paintBanner); stopWatching(); document.body.classList.remove('games-gated'); if (stopChanged) stopChanged(); };
 }

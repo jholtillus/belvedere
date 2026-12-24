@@ -90,7 +90,8 @@ export async function signInFlow(s, { optional = false } = {}) {
   return state.services;
 }
 
-export async function render(el) {
+// Shown in Settings → Services (embedded: without its own page heading).
+export async function render(el, { embedded = false } = {}) {
   await refreshServices();
   const tunnelInfo = await api.tunnel.status().catch(() => null);
   const tunnelName = tunnelInfo && tunnelInfo.configured ? tunnelInfo.name : null;
@@ -129,7 +130,7 @@ export async function render(el) {
     }));
   };
   el.append(
-    h('header.page-head', h('h1', 'Services'), h('span.sub', 'Signed-in services feed your Home and Discover screens.')),
+    embedded ? h('p.services-note', 'Signed-in services feed your Home and Discover screens.') : h('header.page-head', h('h1', 'Services'), h('span.sub', 'Signed-in services feed your Home and Discover screens.')),
     grid);
   paint();
 }

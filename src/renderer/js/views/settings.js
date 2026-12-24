@@ -12,10 +12,11 @@ import { clearGrants, isMature } from '../core/gate.js';
 import { setRating } from '../components/rating.js';
 import { libraryEntries } from './library.js';
 import * as padmode from '../core/padmode.js';
+import { render as renderServices } from './services.js';
 
 const SECTIONS = [
   ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
-  ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'tv'], ['youtube', 'YouTube channels', 'play'], ['games', 'Games', 'gamepad'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
+  ['services', 'Services', 'tv'], ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'play'], ['youtube', 'YouTube channels', 'play'], ['games', 'Games', 'gamepad'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
   ['history', 'Watch history', 'eye'], ['hidden', 'Hidden titles', 'eyeOff'], ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
 ];
 // Sections only the Main profile sees.
@@ -592,7 +593,7 @@ async function youtubeSection(body, repaint) {
         } })))) : null));
 }
 
-const RENDER = { games: gamesSection, youtube: youtubeSection, hidden: hiddenSection, history: historySection, streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
+const RENDER = { services: (body) => renderServices(body, { embedded: true }), games: gamesSection, youtube: youtubeSection, hidden: hiddenSection, history: historySection, streaming: streamingSection, backup: backupSection, profiles: profilesSection, parental: parentalSection, library: librarySection, catalog: catalogSection, remote: remoteSection, display: displaySection, updates: updatesSection, about: aboutSection };
 
 export async function render(el, params) {
   let section = params.section || 'profiles';

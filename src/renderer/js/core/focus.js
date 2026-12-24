@@ -60,9 +60,12 @@ function reveal(el) {
   const track = el.closest('.row-track');
   if (track) {
     const t = track.getBoundingClientRect(), r = el.getBoundingClientRect();
-    const pad = parseFloat(getComputedStyle(track).paddingLeft) || 0;
+    const cs = getComputedStyle(track);
+    const pad = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
+    // The part of the row on screen: a row can reach past the window's edge.
+    const right = Math.min(t.right, document.documentElement.clientWidth) - padR;
     if (r.left < t.left + pad) track.scrollBy({ left: r.left - t.left - pad });
-    else if (r.right > t.right - pad) track.scrollBy({ left: r.right - t.right + pad });
+    else if (r.right > right) track.scrollBy({ left: r.right - right });
   }
   const top = el.closest('[data-scroll-top]');
   const view = el.closest('.view');

@@ -395,11 +395,10 @@ function watchAds() {
 }
 
 // ---- YouTube: ads that get through ----
-// While an ad shows it has no sound; a short ad (a separate clip) is moved to its
-// end, and the Skip button is pressed (with a real click, which YouTube requires)
-// as soon as it appears. Ads are no longer sped up: 16× speed on a 4K stream
-// stalled the decoder and left the picture black. The sound setting goes back to
-// what it was when the ad ends.
+// While an ad shows it plays normally with no sound (and the ad cover over it),
+// and the Skip button is pressed (with a real click, which YouTube requires) as
+// soon as it appears. Ads are never sped up or jumped through: YouTube stalls or
+// blacks out playback when they are. The sound setting goes back when it ends.
 let ytSped = null; // { video, rate } while an ad is being sped up
 let ytSkipAt = 0;
 function ytAds() {
@@ -408,12 +407,8 @@ function ytAds() {
     const ad = player && player.classList.contains('ad-showing');
     const v = player && player.querySelector('video');
     if (ad && v) {
-      if (!ytSped) { ytSped = { video: v, rate: v.playbackRate >= 4 ? 1 : v.playbackRate, muted: v.muted, at: Date.now() }; ytLog(`ad (${Math.round(v.duration || 0)} s)`); }
-      if (v.playbackRate >= 4) v.playbackRate = 1; // left over from earlier versions
+      if (!ytSped) { ytSped = { video: v, muted: v.muted }; ytLog(`ad (${Math.round(v.duration || 0)} s)`); }
       v.muted = true;
-      if (Number.isFinite(v.duration) && v.duration > 0 && v.duration < 180 && v.currentTime < v.duration - 0.6 && !v.seeking) {
-        try { v.currentTime = v.duration - 0.1; } catch { /* the Skip button, then */ }
-      }
       const skip = [...player.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button, button[id^="skip-button"], .videoAdUiSkipButton')]
         .find(b => { const r = b.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).display !== 'none'; });
       if (skip && Date.now() - ytSkipAt > 1200) {
@@ -422,9 +417,9 @@ function ytAds() {
         ipcRenderer.send('ad:skip', Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
       }
     } else if (ytSped) {
-      const { video, rate, muted } = ytSped;
+      const { video, muted } = ytSped;
       ytSped = null;
-      if (video.isConnected) { video.playbackRate = rate || 1; video.muted = Boolean(muted); }
+      if (video.isConnected) video.muted = Boolean(muted);
     }
     // Banner ads over the picture: closed.
     for (const b of document.querySelectorAll('.ytp-ad-overlay-close-button, .ytp-ad-overlay-close-container button')) b.click();
@@ -524,7 +519,7 @@ if (IS_YOUTUBE) {
   setInterval(tick, 700);
 }
 
-if (IS_YOUTUBE) ipcRenderer.invoke('ad:config').then(cfg => { if (cfg && (cfg.enabled || cfg.ytAdFree)) setTimeout(ytAds, 800); }).catch(() => {});
+if (IS_YOUTUBE) setTimeout(ytAds, 800); // Skip pressed whenever YouTube offers it, cover or not
 
 ipcRenderer.invoke('ad:config').then(cfg => {
   if (!cfg || !cfg.enabled) return;

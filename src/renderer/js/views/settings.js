@@ -213,7 +213,8 @@ async function streamingSection(body, repaint) {
   const t = await api.tunnel.status();
   const countryName = code => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code); } catch { return code; } };
 
-  const adChips = h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, s.adReduction, async on => {
+  // Not YouTube: it stalls playback when it detects ad blocking (its ads are covered and skipped instead).
+  const adChips = h('div.chip-set', { 'data-nav-group': '' }, state.services.filter(s => s.id !== 'youtube').map(s => chip(s.name, s.adReduction, async on => {
     try { state.services = await api.services.setAdReduction(s.id, on); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
   }, { color: s.color })));
 

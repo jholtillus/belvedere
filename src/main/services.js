@@ -69,7 +69,10 @@ function sessionFor(id) {
   return ses;
 }
 
-const adReductionOn = id => Boolean(store.get('streaming').adReduction[id]);
+// Never on YouTube: it stalls or blacks out playback when it detects ad blocking.
+// Its ads are covered (ads.js) and skipped when it allows instead.
+const NO_REDUCTION = new Set(['youtube']);
+const adReductionOn = id => !NO_REDUCTION.has(id) && Boolean(store.get('streaming').adReduction[id]);
 
 // Applies ad reduction and the region route to a service's session before it opens.
 // For a service marked for a region, also confirms the connection's country

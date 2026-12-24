@@ -342,7 +342,7 @@ function noteManual() {
 function init({ isServiceWc, serviceIdOf, playbackWindow }) {
   isService = isServiceWc; serviceOf = serviceIdOf; currentWindow = playbackWindow;
   ipcMain.on('ad:state', (event, report) => { if (isService(event.sender)) update(event.sender, report); });
-  const ytAdFree = wc => isService(wc) && serviceOf(wc) === 'youtube' && Boolean(((store.get('streaming') || {}).adReduction || {}).youtube);
+  const ytAdFree = () => false; // YouTube's ad data is left alone (it stalls playback when it is removed)
   ipcMain.handle('ad:config', event => ({ enabled: isService(event.sender) && enabled(), autoFullscreen: AUTO_FULLSCREEN.has(serviceOf(event.sender)), ytAdFree: ytAdFree(event.sender) }));
   ipcMain.on('svc:ytAdFree', event => { event.returnValue = ytAdFree(event.sender); });
   ipcMain.on('svc:ytQuality', event => { event.returnValue = isService(event.sender) ? ((store.get('streaming') || {}).ytQuality || 'auto') : 'auto'; });

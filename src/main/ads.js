@@ -14,6 +14,7 @@ const { app, BrowserWindow, ipcMain, screen, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const store = require('./store');
+const log = require('./logger');
 const quick = require('./quick');
 
 let cover = null;          // the black window with the countdown, made once
@@ -344,6 +345,9 @@ function init({ isServiceWc, serviceIdOf, playbackWindow }) {
   const ytAdFree = wc => isService(wc) && serviceOf(wc) === 'youtube' && Boolean(((store.get('streaming') || {}).adReduction || {}).youtube);
   ipcMain.handle('ad:config', event => ({ enabled: isService(event.sender) && enabled(), autoFullscreen: AUTO_FULLSCREEN.has(serviceOf(event.sender)), ytAdFree: ytAdFree(event.sender) }));
   ipcMain.on('svc:ytAdFree', event => { event.returnValue = ytAdFree(event.sender); });
+  ipcMain.on('svc:ytQuality', event => { event.returnValue = isService(event.sender) ? ((store.get('streaming') || {}).ytQuality || 'auto') : 'auto'; });
+  // Playback trouble reported by a service page, for the log.
+  ipcMain.on('svc:log', (event, msg) => { if (isService(event.sender) && typeof msg === 'string') log.warn(`${serviceOf(event.sender)}: ${msg.slice(0, 300)}`); });
   // YouTube's Skip button, pressed with a real click (the page ignores scripted ones).
   ipcMain.on('ad:skip', (event, x, y) => {
     const wc = event.sender;

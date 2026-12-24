@@ -245,6 +245,11 @@ async function streamingSection(body, repaint) {
       try { await api.services.setAutoPlay(on); } catch (e) { toast(errMsg(e), { error: true }); repaint(); }
     })));
 
+  // YouTube's highest quality: 4K is the heaviest to decode.
+  const ytPanel = panel('YouTube quality', 'The highest quality YouTube plays at. If 4K videos turn black or stop, hold them at 1440p or 1080p.',
+    h('div.chip-set', { 'data-nav-group': '' }, ...[['auto', 'Automatic (up to 4K)'], ['hd1440', '1440p'], ['hd1080', '1080p']].map(([v, name]) =>
+      chip(name, (cover.ytQuality || 'auto') === v, async () => { try { await api.services.setYtQuality(v); } catch (e) { toast(errMsg(e), { error: true }); } repaint(); }))));
+
   const regionName = countryName(t.country);
   const serviceChips = h('div.chip-set', { 'data-nav-group': '' }, state.services.map(s => chip(s.name, t.services.includes(s.id), async on => {
     const ids = on ? [...t.services, s.id] : t.services.filter(x => x !== s.id);
@@ -312,6 +317,7 @@ async function streamingSection(body, repaint) {
 
   body.append(...[
     playPanel,
+    ytPanel,
     coverPanel,
     panel('Ad reduction', 'Blocks most ad and tracking requests inside the chosen services, using the filter lists popular ad blockers use. Ads built into the video stream itself, common on Tubi, Pluto TV and ad-supported plans, cannot be removed this way. If a service stops working, switch it off here.', adChips),
     regionPanel, routedPanel, wg ? null : surfsharkPanel].filter(Boolean));

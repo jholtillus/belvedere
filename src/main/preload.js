@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('belvedere', {
     setAdReduction: (id, on) => call('services:setAdReduction', id, on),
     adCover: () => call('ads:get'), setAdCover: on => call('ads:set', on), openAdNotes: () => call('ads:openNotes'),
     setAdMusic: opts => call('ads:setMusic', opts), openMusicFolder: () => call('music:openFolder'),
-    setAutoPlay: on => call('streaming:setAutoPlay', on)
+    setAutoPlay: on => call('streaming:setAutoPlay', on), setYtQuality: q => call('streaming:setYtQuality', q)
   },
   tunnel: {
     status: () => call('tunnel:status'), import: name => call('tunnel:import', name), remove: () => call('tunnel:remove'),

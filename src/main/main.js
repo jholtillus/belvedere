@@ -97,6 +97,12 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('render-process-gone', (_e, d) => { log.error(`Renderer gone: ${d.reason}`); if (d.reason !== 'clean-exit') win.reload(); });
+  // Graphics and video crashes are written to the log (a frozen or black video).
+  if (!app.__belvedereCrashLog) {
+    app.__belvedereCrashLog = true;
+    app.on('child-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') log.error(`${d.type} process gone: ${d.reason}${d.exitCode != null ? ` (${d.exitCode})` : ''}${d.name ? ` ${d.name}` : ''}`); });
+    app.on('render-process-gone', (_e, wc, d) => { if (wc !== win.webContents && d.reason !== 'clean-exit') { log.error(`Service page gone: ${d.reason} (${(() => { try { return new URL(wc.getURL()).hostname; } catch { return '?'; } })()})`); if (!wc.isDestroyed()) wc.reload(); } });
+  }
   reviews.init(win, payload => win && !win.isDestroyed() && win.webContents.send('reviews:event', payload));
   quick.init(payload => win && !win.isDestroyed() && win.webContents.send('quick:state', payload));
   // Quick buttons work on every screen; while the screen is black, any key brings it back.
@@ -217,8 +223,9 @@ function registerIpc() {
   });
   handle('ads:get', () => {
     const s = store.get('streaming') || {};
-    return { enabled: require('./ads').enabled(), notes: require('fs').existsSync(require('./ads').notesFile()), music: s.adMusic !== false, volume: s.adMusicLevel ?? 1, autoPlay: s.autoPlayMovies !== false };
+    return { enabled: require('./ads').enabled(), notes: require('fs').existsSync(require('./ads').notesFile()), music: s.adMusic !== false, volume: s.adMusicLevel ?? 1, autoPlay: s.autoPlayMovies !== false, ytQuality: s.ytQuality || 'auto' };
   });
+  handle('streaming:setYtQuality', q => { requireAdmin(); const v = ['auto', 'hd1440', 'hd1080'].includes(q) ? q : 'auto'; store.update('streaming', s => ({ ...s, ytQuality: v })); return v; });
   handle('streaming:setAutoPlay', on => { requireAdmin(); store.update('streaming', s => ({ ...s, autoPlayMovies: Boolean(on) })); return Boolean(on); });
   handle('ads:setMusic', ({ music, volume } = {}) => {
     requireAdmin();

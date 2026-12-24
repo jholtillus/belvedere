@@ -107,6 +107,35 @@ if (IS_YOUTUBE) {
   } catch { /* older Electron */ }
 }
 
+// ---- YouTube: highest quality (Settings → Streaming) ----
+// Automatic, or held at 1440p or 1080p, which are far lighter to decode than 4K.
+if (IS_YOUTUBE) {
+  let limit = 'auto';
+  try { limit = String(ipcRenderer.sendSync('svc:ytQuality') || 'auto'); } catch { /* automatic */ }
+  if (limit !== 'auto') {
+    try {
+      contextBridge.executeInMainWorld({
+        func: max => {
+          const ORDER = ['highres', 'hd2880', 'hd2160', 'hd1440', 'hd1080', 'hd720', 'large', 'medium', 'small', 'tiny'];
+          setInterval(() => {
+            try {
+              const p = document.getElementById('movie_player');
+              if (!p || typeof p.getAvailableQualityLevels !== 'function') return;
+              const levels = p.getAvailableQualityLevels();
+              const best = levels.find(l => ORDER.indexOf(l) >= ORDER.indexOf(max));
+              const now = p.getPlaybackQuality();
+              if (!best || ORDER.indexOf(now) >= ORDER.indexOf(best)) return;
+              if (p.setPlaybackQualityRange) p.setPlaybackQualityRange(best, best);
+              if (p.setPlaybackQuality) p.setPlaybackQuality(best);
+            } catch { /* next time */ }
+          }, 1500);
+        },
+        args: [limit]
+      });
+    } catch { /* older Electron */ }
+  }
+}
+
 // Standard mapping (Xbox layout).
 const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 const PRESS = {           // button -> action sent to the main process
@@ -366,9 +395,11 @@ function watchAds() {
 }
 
 // ---- YouTube: ads that get through ----
-// While an ad shows, it plays at 16× speed with no sound, and the Skip button is
-// pressed (with a real click, which YouTube requires) as soon as it appears.
-// The player's speed and sound setting go back to what they were when the ad ends.
+// While an ad shows it has no sound; a short ad (a separate clip) is moved to its
+// end, and the Skip button is pressed (with a real click, which YouTube requires)
+// as soon as it appears. Ads are no longer sped up: 16× speed on a 4K stream
+// stalled the decoder and left the picture black. The sound setting goes back to
+// what it was when the ad ends.
 let ytSped = null; // { video, rate } while an ad is being sped up
 let ytSkipAt = 0;
 function ytAds() {
@@ -377,9 +408,12 @@ function ytAds() {
     const ad = player && player.classList.contains('ad-showing');
     const v = player && player.querySelector('video');
     if (ad && v) {
-      if (!ytSped) ytSped = { video: v, rate: v.playbackRate === 16 ? 1 : v.playbackRate, muted: v.muted };
-      if (v.playbackRate !== 16) v.playbackRate = 16;
+      if (!ytSped) { ytSped = { video: v, rate: v.playbackRate >= 4 ? 1 : v.playbackRate, muted: v.muted, at: Date.now() }; ytLog(`ad (${Math.round(v.duration || 0)} s)`); }
+      if (v.playbackRate >= 4) v.playbackRate = 1; // left over from earlier versions
       v.muted = true;
+      if (Number.isFinite(v.duration) && v.duration > 0 && v.duration < 180 && v.currentTime < v.duration - 0.6 && !v.seeking) {
+        try { v.currentTime = v.duration - 0.1; } catch { /* the Skip button, then */ }
+      }
       const skip = [...player.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button, button[id^="skip-button"], .videoAdUiSkipButton')]
         .find(b => { const r = b.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).display !== 'none'; });
       if (skip && Date.now() - ytSkipAt > 1200) {
@@ -436,29 +470,49 @@ function ytEmbedMode() {
 // If a playing video's time stops moving (the picture frozen or black), it is
 // nudged forward; if it is still stuck, the page is opened again at the same
 // point. At most three reloads in ten minutes.
-const ytStall = { time: -1, since: 0, nudged: false };
+function ytLog(msg) { try { ipcRenderer.send('svc:log', msg); } catch { /* no log */ } }
+function ytInfo(v) {
+  let q = '';
+  try { const p = v.getVideoPlaybackQuality(); q = ` frames ${p.totalVideoFrames}, dropped ${p.droppedVideoFrames}`; } catch { /* none */ }
+  return `${v.videoWidth}x${v.videoHeight} at ${Math.round(v.currentTime)} s, ready ${v.readyState}, network ${v.networkState}${q}`;
+}
+const ytStall = { time: -1, since: 0, nudged: false, content: 0, adSince: 0 };
+const ytWatched = new WeakSet();
+function ytReload(at, why) {
+  const now = Date.now();
+  const key = '__belvedere_yt_reloads';
+  const recent = JSON.parse(sessionStorage.getItem(key) || '[]').filter(t => now - t < 10 * 60 * 1000);
+  if (recent.length >= 3) return;
+  const id = new URLSearchParams(location.search).get('v');
+  if (!id) return;
+  sessionStorage.setItem(key, JSON.stringify([...recent, now]));
+  ytLog(`reopened (${why}) at ${Math.round(at)} s`);
+  ytStall.time = -1;
+  location.replace(`/watch?v=${encodeURIComponent(id)}&t=${Math.max(0, Math.floor(at) - 1)}s`);
+}
 function ytWatchdog() {
   try {
     if (location.pathname !== '/watch') { ytStall.time = -1; return; }
     const player = document.getElementById('movie_player');
     const v = player && player.querySelector('video.html5-main-video');
-    if (!v || v.paused || v.ended || v.seeking || player.classList.contains('ad-showing') || document.hidden) { ytStall.time = -1; return; }
+    if (v && !ytWatched.has(v)) {
+      ytWatched.add(v);
+      v.addEventListener('error', () => ytLog(`video error ${v.error ? `${v.error.code} ${v.error.message || ''}` : ''} (${ytInfo(v)})`));
+    }
+    // An ad that never ends (the player stuck showing it): reopened where the video was.
+    const ad = player && player.classList.contains('ad-showing');
+    if (ad) { if (!ytStall.adSince) ytStall.adSince = Date.now(); else if (Date.now() - ytStall.adSince > 90000) { ytStall.adSince = 0; ytReload(ytStall.content, 'ad did not end'); } }
+    else ytStall.adSince = 0;
+    if (!v || v.paused || v.ended || v.seeking || ad || document.hidden) { ytStall.time = -1; return; }
+    ytStall.content = v.currentTime;
     const now = Date.now();
     if (Math.abs(v.currentTime - ytStall.time) > 0.05) { ytStall.time = v.currentTime; ytStall.since = now; ytStall.nudged = false; return; }
     const stuck = now - ytStall.since;
     if (stuck > 8000 && !ytStall.nudged) {
       ytStall.nudged = true;
+      ytLog(`stalled: ${ytInfo(v)}`);
       try { v.currentTime = v.currentTime + 0.5; v.play().catch(() => {}); } catch { /* reload next */ }
-    } else if (stuck > 16000) {
-      const key = '__belvedere_yt_reloads';
-      const recent = JSON.parse(sessionStorage.getItem(key) || '[]').filter(t => now - t < 10 * 60 * 1000);
-      if (recent.length >= 3) return;
-      sessionStorage.setItem(key, JSON.stringify([...recent, now]));
-      const id = new URLSearchParams(location.search).get('v');
-      if (!id) return;
-      ytStall.time = -1;
-      location.replace(`/watch?v=${encodeURIComponent(id)}&t=${Math.max(0, Math.floor(v.currentTime) - 1)}s`);
-    }
+    } else if (stuck > 16000) ytReload(v.currentTime, 'stalled');
   } catch { /* next time */ }
 }
 

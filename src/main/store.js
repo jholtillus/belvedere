@@ -50,7 +50,8 @@ const DEFAULTS = {
   streaming: { adReduction: { tubi: true, pluto: true, youtube: true }, adCover: true, adMusic: true, adMusicLevel: 1, autoPlayMovies: true },
   // Region connection (WireGuard config, e.g. a Surfshark server) and the services routed through it.
   tunnel: { mode: 'app', country: 'IT', configured: false, name: 'Italy', endpoint: null, services: [] },
-  display: { startFullscreen: true, reduceMotion: false, monitor: null, uiScale: 'auto' }, // uiScale: interface size; monitor: the chosen screen (see displays.js)
+  display: { startFullscreen: true, reduceMotion: false, monitor: null, uiScale: 'auto', coverOthers: true, coverAfter: 60, coverDim: false }, // cover*: other screens black while Belvedere is up (screencover.js)
+  screenBrightness: {}, // uiScale: interface size; monitor: the chosen screen (see displays.js)
   updates: { channel: 'latest', lastChecked: null }
 };
 

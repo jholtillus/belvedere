@@ -352,6 +352,8 @@ function registerIpc() {
   // Games: emulators and their games (games.js).
   const games = require('./games');
   games.init(() => win, (payload, channel = 'games:state') => win && !win.isDestroyed() && win.webContents.send(channel, payload));
+  // The other screens go black while Belvedere is up (Settings → Display).
+  require('./screencover').init(() => win, () => Boolean(games.status().running));
   handle('games:list', opts => games.list(opts));
   handle('games:status', () => games.status());
   handle('games:launch', (system, game) => games.launch(system, game));
@@ -418,7 +420,7 @@ function registerIpc() {
   handle('display:size', () => require('./displays').sizeInfo(win));
   handle('display:setSize', v => { requireAdmin(); return require('./displays').setSize(v, win); });
   handle('display:choose', id => { requireAdmin(); return require('./displays').choose(id, win); });
-  handle('settings:set', (key, value) => { requireAdmin(); if (!['remote', 'display', 'updates'].includes(key)) throw new Error('BAD_KEY'); return store.set(key, value); });
+  handle('settings:set', (key, value) => { requireAdmin(); if (!['remote', 'display', 'updates'].includes(key)) throw new Error('BAD_KEY'); const out = store.set(key, value); if (key === 'display') require('./screencover').refresh(); return out; });
 
   // Updates
   handle('updates:status', () => updater.getStatus());

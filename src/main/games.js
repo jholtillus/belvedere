@@ -388,6 +388,7 @@ function stopQuitWatch() { if (quitWatcher) { try { quitWatcher.kill(); } catch 
 // in full screen" option is on; it is turned on in its settings file.
 function prepare(sys, exe, mode) {
   if (sys.id === 'n64' && mode === 'borderless') return prepareProject64(exe);
+  if (sys.id === 'xbox') return prepareXemu(exe);
   if (sys.id !== 'nes' || !/qfceux/i.test(path.basename(exe))) return;
   const os = require('os');
   const dirs = [process.env.FCEUX_HOME && path.join(process.env.FCEUX_HOME, '.fceux'), path.dirname(exe), path.dirname(path.dirname(exe)), path.join(os.homedir(), '.fceux'), process.env.APPDATA && path.join(process.env.APPDATA, 'fceux'), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'fceux')].filter(Boolean);
@@ -463,6 +464,25 @@ function prepareProject64(exe) {
       return iniSet(iniSet(t, profile, 'video\\windowedWidth', String(r.width)), profile, 'video\\windowedHeight', String(r.height));
     });
   } catch (e) { log.warn(`games: GLideN64 settings: ${e.message}`); }
+}
+
+// xemu: its exclusive full screen (which changes the screen's mode) stops the
+// picture when the window is moved to Belvedere's screen, at the startup
+// animation; its ordinary full screen follows the move. The startup animation is
+// skipped, and full screen is left to Belvedere's launch. Its settings file is
+// next to xemu.exe (portable) or in AppData\Roaming\xemu\xemu.
+function prepareXemu(exe) {
+  const files = [path.join(path.dirname(exe), 'xemu.toml'), process.env.APPDATA && path.join(process.env.APPDATA, 'xemu', 'xemu', 'xemu.toml')].filter(Boolean);
+  const file = files.find(f => fs.existsSync(f));
+  if (!file) return;
+  try {
+    editFile(file, t => {
+      let n = iniSet(t, 'general', 'skip_boot_anim', 'true');
+      n = iniSet(n, 'display.window', 'fullscreen_exclusive', 'false');
+      n = iniSet(n, 'display.window', 'fullscreen_on_startup', 'false');
+      return n;
+    });
+  } catch (e) { log.warn(`games: xemu settings: ${e.message}`); }
 }
 
 // Virtual-key codes for the full-screen hotkeys (left-hand modifiers: xemu checks for them).

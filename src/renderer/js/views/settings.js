@@ -410,6 +410,12 @@ async function displaySection(body, repaint) {
     listRow('Start with Windows', 'Opens Belvedere when you sign in to the PC, for a console-like setup.', toggle(startup, async v => { try { await api.app.setStartup(v); } catch (e) { toast(errMsg(e), { error: true }); } }, 'Start with Windows')),
     listRow('Start in full screen', 'Recommended for TVs.', toggle(s.display.startFullscreen, v => set({ startFullscreen: v }), 'Start full screen')),
     listRow('Reduce motion', 'Turns off focus and page animations.', toggle(s.display.reduceMotion, v => set({ reduceMotion: v }), 'Reduce motion')),
+    listRow('Black out the other screens', 'While Belvedere is up, other monitors go black. Moving the mouse brings them back.', toggle(s.display.coverOthers !== false, async v => { await set({ coverOthers: v }); repaint(); }, 'Black out the other screens')),
+    ...(s.display.coverOthers !== false ? [
+      listRow('Black again after', 'Once the mouse has been still this long.', h('div.chip-set', { 'data-nav-group': '' },
+        ...[[30, '30 sec'], [60, '1 min'], [120, '2 min'], [300, '5 min']].map(([v, label]) => chip(label, (s.display.coverAfter || 60) === v, async () => { await set({ coverAfter: v }); repaint(); })))),
+      listRow('Also turn down the monitor', 'Sets its brightness to 0 while black, and back after (if the monitor allows it: DDC/CI on in its menu).', toggle(Boolean(s.display.coverDim), v => set({ coverDim: v }), 'Also turn down the monitor'))
+    ] : []),
     listRow('Full screen', 'Toggle now.', btn('Toggle', { cls: 'sm', icon: icon('maximize'), onClick: () => api.app.toggleFullscreen() })))));
 }
 

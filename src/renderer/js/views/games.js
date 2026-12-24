@@ -1,12 +1,16 @@
 // The Games tab: a row per system, the system on the left and its games to the
-// right, in the order of their names. Choosing a game starts its emulator with
-// it, full screen on Belvedere's screen; choosing the system opens the emulator
-// on its own. Holding View + Menu on the controller quits the game.
+// right, in the order of their names. Choosing a game opens its page (Play,
+// Change source title); choosing the system opens the emulator on its own.
+// Holding View + Menu on the controller quits the game. Games need a game
+// controller: with Belvedere set to the remote, the tab waits for one.
 import { h, btn, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
 import { toast } from '../core/ui.js';
 import * as router from '../core/router.js';
+import * as padmode from '../core/padmode.js';
+import * as focus from '../core/focus.js';
+import { startGame } from './game.js';
 
 const hue = text => [...text].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
 
@@ -14,12 +18,7 @@ let playing = null; // { system, title } while an emulator is open
 const listeners = new Set();
 if (api.games && api.games.onState) api.games.onState(st => { playing = st.running ? st : null; for (const fn of listeners) fn(); });
 
-async function start(system, game, label) {
-  try {
-    await api.games.launch(system.id, game ? game.id : null);
-    toast(`Starting ${label}. Hold View + Menu on the controller to quit.`);
-  } catch (e) { toast(e.message || 'The game couldn’t start.', { error: true }); }
-}
+const start = (system, game, label) => startGame(system.id, game ? game.id : null, label);
 
 function gameCard(system, g) {
   const art = h('div.card-art.game-art', { style: { '--sys': system.color } });
@@ -28,8 +27,8 @@ function gameCard(system, g) {
     img.addEventListener('error', () => img.replaceWith(placeholder(system, g)), { once: true });
     art.append(img);
   } else art.append(placeholder(system, g));
-  return h('button.card.card-game', { 'data-nav': '', type: 'button', 'aria-label': `${g.title}, ${system.name}`, on: { click: () => start(system, g, g.title) } },
-    art, h('div.card-meta', h('div.card-title', { title: g.title }, g.title), h('div.card-sub', h('span.dot', { style: { background: system.color } }), h('span', system.name))));
+  return h('button.card.card-game', { 'data-nav': '', type: 'button', 'aria-label': `${g.title}, ${system.name}`, on: { click: () => router.go('game', { id: g.id }) } },
+    art, h('div.card-meta', h('div.card-title', { title: g.title }, g.title), h('div.card-sub', h('span.dot', { style: { background: system.color } }), h('span', [g.year, system.name].filter(Boolean).join(' · ')))));
 }
 const placeholder = (system, g) => h('div.game-placeholder', { style: { background: `linear-gradient(160deg, hsl(${hue(g.title)} 30% 26%), ${system.color} 140%)` } }, h('span', g.title));
 
@@ -39,7 +38,7 @@ function systemTile(system) {
   return h('div.game-sys', { 'data-nav-group': '' },
     h('button.game-sys-tile', {
       'data-nav': '', type: 'button', style: { '--sys': system.color }, 'aria-label': `${system.full}. ${system.canOpenAlone ? `Open ${system.emulator}` : sub}`,
-      on: { click: () => system.ready && system.canOpenAlone ? start(system, null, system.emulator) : toast(system.ready ? `${system.emulator} needs a game to start: choose one on the right.` : sub, { error: !system.ready }) }
+      on: { click: () => padmode.needsController() ? null : system.ready && system.canOpenAlone ? start(system, null, system.emulator) : toast(system.ready ? `${system.emulator} needs a game to start: choose one on the right.` : sub, { error: !system.ready }) }
     }, pic, h('strong', system.name), h('span', sub)));
 }
 
@@ -55,8 +54,25 @@ function systemRow(system) {
 export async function render(el) {
   const body = h('div');
   const banner = h('div.game-playing', { hidden: true });
+  // A controller is needed: until one is pressed, the games can't be chosen.
+  await padmode.load();
+  const gate = h('div.game-gate', { hidden: true },
+    h('span.game-gate-icon', icon('gamepad')),
+    h('div', h('h3', 'Connect a game controller'), h('p', 'Games are chosen and played with a game controller. Connect one and press any button on it. Other pages keep using the remote.')));
+  let stopWaiting = null;
+  const paintGate = () => {
+    const need = padmode.needsController();
+    gate.hidden = !need;
+    body.inert = need;
+    body.classList.toggle('is-locked', need);
+    if (need && !stopWaiting) stopWaiting = padmode.waitForController(() => {
+      stopWaiting = null; paintGate();
+      if (el.isConnected) { toast('Game controller ready.'); setTimeout(() => focus.focus(body.querySelector('.card-game') || body.querySelector('[data-nav]')), 0); } // after the press that woke it has been handled
+    });
+  };
   const refresh = btn('Refresh', { cls: 'ghost', icon: icon('refresh'), onClick: () => paint(true) });
-  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), refresh), banner, body);
+  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), refresh), gate, banner, body);
+  paintGate();
 
   const paintBanner = () => {
     banner.hidden = !playing;
@@ -81,5 +97,15 @@ export async function render(el) {
     body.replaceChildren(...systems.filter(s => s.found).map(systemRow));
   }
   await paint();
-  return () => listeners.delete(paintBanner);
+  // New box art and names from IGDB: repaint, keeping the selection where it was.
+  const stopChanged = api.games.onChanged ? api.games.onChanged(async () => {
+    if (!el.isConnected || playing) return;
+    const was = document.activeElement && document.activeElement.getAttribute('aria-label');
+    const systems = await api.games.list().catch(() => null);
+    if (!systems || !el.isConnected) return;
+    body.replaceChildren(...systems.filter(s => s.found).map(systemRow));
+    const again = was && [...body.querySelectorAll('[data-nav]')].find(x => x.getAttribute('aria-label') === was);
+    if (again) focus.focus(again, { scroll: false });
+  }) : null;
+  return () => { listeners.delete(paintBanner); if (stopWaiting) stopWaiting(); if (stopChanged) stopChanged(); };
 }

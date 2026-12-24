@@ -25,7 +25,9 @@ const DEFAULTS = {
   hidden: {},                    // { [profileId]: [item, …] } titles hidden from the home page
   youtube: { channels: [] },     // trusted YouTube channels (see youtube.js)
   youtubeLater: {},
-  games: { root: 'C:\\emulation', modes: {} }, // emulators and games (see games.js)              // { [profileId]: [video, …] } YouTube's own Watch later list
+  games: { root: 'C:\\emulation', modes: {}, igdb: { clientId: '', clientSecret: '' } },
+  gameMeta: {},
+  titleFixes: {},                // { 'movie:123': { type, tmdbId } } a streaming title matched by hand                  // { [game id]: IGDB match } (see games.js) // emulators and games (see games.js)              // { [profileId]: [video, …] } YouTube's own Watch later list
   homeBoot: 0,                   // counts launches; picks which genres the home page shows
   catalog: { tmdbApiKey: '', region: 'US', language: 'en-US' },
   remote: {

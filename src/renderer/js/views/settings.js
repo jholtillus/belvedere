@@ -11,6 +11,7 @@ import { deviceChoice, xboxLayout, PAIR_REMOTE, PAIR_XBOX } from '../components/
 import { clearGrants, isMature } from '../core/gate.js';
 import { setRating } from '../components/rating.js';
 import { libraryEntries } from './library.js';
+import * as padmode from '../core/padmode.js';
 
 const SECTIONS = [
   ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
@@ -361,7 +362,7 @@ async function remoteSection(body, repaint) {
     try { await api.settings.set('remote', { ...settings.remote, keymap: next }); input.setKeymap(next); repaint(); }
     catch (e) { toast(errMsg(e), { error: true }); }
   };
-  const pick = async id => { if (id === device) return; await api.settings.setDevice(id).catch(() => {}); repaint(); };
+  const pick = async id => { if (id === device) return; await api.settings.setDevice(id).catch(() => {}); padmode.setDevice(id); repaint(); };
   body.append(panel('Controller', 'Choose what you use to control Belvedere. A keyboard and mouse always work too.', deviceChoice(device, pick)));
   body.append(quickPanel(map, saveMap, device));
   if (device === 'xbox') {
@@ -537,7 +538,18 @@ const MODE_LABEL = { borderless: 'Fill the screen (frameless window)', native: '
 async function gamesSection(body, repaint) {
   const [st, systems] = await Promise.all([api.games.status().catch(() => ({ root: 'C:\\emulation' })), api.games.list({ refresh: true }).catch(() => [])]);
   const act = fn => async () => { try { await fn(); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } };
+  const keys = await api.games.igdb().catch(() => ({ clientId: '', hasSecret: false }));
+  const idField = h('input.input', { 'data-nav': '', value: keys.clientId, spellcheck: false, placeholder: 'Client ID', style: { flex: 1 } });
+  const secretField = h('input.input', { 'data-nav': '', type: 'password', spellcheck: false, placeholder: keys.hasSecret ? 'Saved (type to replace)' : 'Client Secret', style: { flex: 1 } });
+  const keyResult = h('p.setup-result', keys.clientId && keys.hasSecret ? 'Keys saved. Box art and game details come from IGDB.' : '');
+  const saveKeys = async () => {
+    keyResult.className = 'setup-result'; keyResult.textContent = 'Checking the keys with Twitch…';
+    try { await api.games.setIgdb(idField.value, secretField.value); keyResult.className = 'setup-result ok'; keyResult.textContent = 'Keys work. Games are being looked up on IGDB; box art appears on the Games tab as they are found.'; secretField.value = ''; }
+    catch (e) { keyResult.className = 'setup-result error'; keyResult.textContent = errMsg(e); }
+  };
   body.append(
+    panel('Game information (IGDB)', 'Box art, descriptions, release years and genres come from IGDB, using a Twitch application’s Client ID and Client Secret (dev.twitch.tv → Your Console → Applications). They stay on this PC.',
+      h('div.btn-row', { 'data-nav-group': '' }, idField, secretField, btn('Save and test', { cls: 'accent', icon: icon('check'), onClick: saveKeys })), keyResult),
     panel('Games folder', 'One folder holds a folder per system: system_nes, system_n64, system_gba and system_xbox, each with its emulator and its games (sub-folders too). Box art: an image with the game’s file name beside it, or in a covers folder. A system picture: icon.png in its folder.',
       h('div.list', listRow('Folder', st.root, h('div.btn-row', { 'data-nav-group': '' },
         btn('Change', { cls: 'sm', icon: icon('folder'), onClick: act(() => api.games.chooseRoot()) }),

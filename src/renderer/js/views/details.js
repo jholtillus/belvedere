@@ -12,6 +12,27 @@ import { matureGate, gateKeys, noteGranted } from '../core/gate.js';
 import { setRating } from '../components/rating.js';
 import { choice } from '../components/controls.js';
 import * as router from '../core/router.js';
+import { openSourceTitle, sourceButton } from '../components/source-title.js';
+
+// Change source title: search TMDB for the right film or show and use it.
+function changeSource(item, shown) {
+  const local = item.source === 'local';
+  const shelf = !local && item.source === 'physical' ? onShelf(item) : null;
+  const target = local ? { source: 'local', ids: item.episodes ? item.episodes.map(e => e.id) : [item.id] }
+    : shelf ? { source: 'physical', ids: shelf.entries.map(e => e.id) }
+    : { source: 'catalog', type: item.type, tmdbId: item.origTmdbId || item.tmdbId };
+  openSourceTitle({
+    current: `${shown.title}${shown.year ? ` (${shown.year})` : ''}`,
+    query: shown.title,
+    search: async text => (await api.catalog.search(text)).map(r => ({ ...r, key: `${r.type}-${r.tmdbId}`, sub: r.type === 'tv' ? 'Series' : 'Movie' })),
+    pick: async r => {
+      const res = await api.titles.fix(target, { type: r.type, tmdbId: r.tmdbId });
+      if (local) { await refreshLibrary(); const show = item.episodes ? { ...item, episodes: item.episodes.map(e => state.library.items.find(i => i.id === e.id) || e) } : state.library.items.find(i => i.id === item.id); router.go('details', { item: show || item }, { replace: true }); return; }
+      if (shelf) await refreshPhysical();
+      router.go('details', { item: { id: `${r.type}-${r.tmdbId}`, source: shelf ? 'physical' : 'catalog', type: r.type, tmdbId: r.tmdbId, title: r.title, year: r.year, poster: r.poster, origTmdbId: res.source === 'catalog' ? target.tmdbId : undefined } }, { replace: true });
+    }
+  });
+}
 
 // "My List" toggle shared by streaming and local titles.
 function listButton(item) {
@@ -156,7 +177,8 @@ async function streamDetails(el, item) {
           allowed ? h('div.section-label', 'Where to watch') : null,
           allowed ? offersBlock(d) : null,
           h('div.section-label', 'Content reviews'),
-          reviewButtons(d))));
+          reviewButtons(d),
+          h('div.btn-row.source-row', { 'data-nav-group': '' }, sourceButton(() => changeSource(item, d))))));
     requestAnimationFrame(() => (el.querySelector('[data-nav-autofocus]') || el.querySelector('[data-nav]'))?.focus());
   };
   paint();
@@ -199,7 +221,7 @@ function localDetails(el, item) {
     add(el, h('div.details-body',
       artwork(item),
       h('div.details-info',
-        h('h1', item.title),
+        h('h1', (meta.user && meta.title) || item.title),
         sepLine([(item.year || meta.year) && String(item.year || meta.year), h('span.badge', item.rating || 'Unrated'), isShow ? item.sub : 'Local file',
           !isShow && runtimeMin && fmtRuntime(runtimeMin), !isShow && endsAt(leftMin), meta.score && `★ ${meta.score}`]),
         meta.genres?.length ? h('div.meta-line', { style: { color: 'var(--text-3)' } }, meta.genres.join(', ')) : null,
@@ -208,6 +230,7 @@ function localDetails(el, item) {
         actions,
         h('div.section-label', 'Content reviews'),
         reviewButtons({ ...item, year: item.year || meta.year }),
+        h('div.btn-row.source-row', { 'data-nav-group': '' }, sourceButton(() => changeSource(item, { title: meta.title || item.title, year: meta.year || item.year }))),
         isShow && allowed ? h('div.section-label', 'Episodes') : null,
         isShow && allowed ? h('div.episode-list', { 'data-nav-group': '' }, item.episodes.map(ep => {
           const p = state.progress[ep.id];
@@ -268,5 +291,11 @@ export async function render(el, { item }) {
   const body = el.firstChild;
   if (item.source === 'physical' && !item.tmdbId) discDetails(body, item);
   else if (item.source === 'local') localDetails(body, item);
-  else await streamDetails(body, item);
+  else {
+    // A streaming title matched by hand to another: open that one.
+    const fixes = await api.titles.fixes().catch(() => ({}));
+    const fix = item.tmdbId && fixes[`${item.type}:${item.tmdbId}`];
+    if (fix && !(fix.type === item.type && fix.tmdbId === item.tmdbId)) item = { ...item, id: `${fix.type}-${fix.tmdbId}`, type: fix.type, tmdbId: fix.tmdbId, origTmdbId: item.tmdbId };
+    await streamDetails(body, item);
+  }
 }

@@ -267,3 +267,23 @@ html.reduce-motion .hero-bg, html.reduce-motion .hero-body { transition: none; }
 .game-empty { align-self: center; color: var(--text-3); }
 .game-playing { display: flex; align-items: center; gap: var(--s-3); margin: 0 var(--gutter) var(--s-5); padding: var(--s-3) var(--s-4); border-radius: 12px; background: var(--accent-soft); color: var(--text-1); }
 .game-playing .sub { color: var(--text-2); font-size: var(--fs-sm); }
+.game-gate { display: flex; align-items: center; gap: var(--s-5); margin: 0 0 var(--s-6); padding: var(--s-5) var(--s-6); border-radius: 14px; background: var(--surface-2); border: 1px solid var(--accent-line); }
+.game-gate h3 { margin-bottom: var(--s-2); }
+.game-gate p { color: var(--text-2); max-width: 46rem; }
+.game-gate-icon svg { width: 3rem; height: 3rem; color: var(--accent); }
+.is-locked { opacity: .45; filter: saturate(.6); }
+.game-poster { max-width: 18rem; }
+.game-details .genre-line { color: var(--text-2); }
+.game-file { color: var(--text-3); font-size: var(--fs-sm); }
+.source-row { margin-top: calc(var(--s-2) * -1); }
+/* Change source title */
+.modal.source-modal { width: min(70rem, 92vw); max-width: none; }
+.source-body { display: grid; grid-template-columns: 24rem 1fr; gap: var(--s-6); margin: var(--s-4) 0; }
+.source-side { display: flex; flex-direction: column; gap: var(--s-4); }
+.source-main { min-height: 22rem; max-height: 52vh; overflow-y: auto; padding: 2px; }
+.source-status { color: var(--text-3); margin-bottom: var(--s-3); }
+.source-results { display: flex; flex-direction: column; gap: var(--s-2); }
+.source-result { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-2) var(--s-3); border-radius: 10px; text-align: left; background: var(--surface-1, transparent); }
+.source-result img, .source-noart { width: 3rem; height: 4.25rem; object-fit: cover; border-radius: 6px; flex: none; background: var(--surface-3, #222); display: grid; place-items: center; }
+.source-text { display: flex; flex-direction: column; gap: 2px; }
+.source-text span { color: var(--text-3); font-size: var(--fs-sm); }

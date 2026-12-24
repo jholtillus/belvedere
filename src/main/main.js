@@ -290,7 +290,31 @@ function registerIpc() {
   handle('library:removeFolder', f => { requireAdmin(); return library.removeFolder(f); });
   handle('library:setMeta', (id, patch) => { requireAdmin(); return library.setItemMeta(id, patch); });
   handle('library:setMatching', on => { requireAdmin(); store.update('library', l => ({ ...l, matchMetadata: Boolean(on) })); return true; });
-  handle('library:rematch', async () => { requireAdmin(); store.update('library', l => ({ ...l, items: l.items.map(i => ({ ...i, meta: null })) })); return library.scan(); });
+  handle('library:rematch', async () => { requireAdmin(); store.update('library', l => ({ ...l, items: l.items.map(i => (i.meta && i.meta.user ? i : { ...i, meta: null })) })); return library.scan(); });
+  // Change source title: the right film or show for a title Belvedere matched wrongly.
+  //   local:    the library files (all episodes of a show) take the chosen title's details
+  //   physical: the discs on the shelf are matched to it
+  //   catalog:  this title's page opens the chosen title instead, from now on
+  handle('titles:fix', async (target, pick) => {
+    requireAdmin();
+    const type = pick && pick.type === 'tv' ? 'tv' : 'movie', tmdbId = Number(pick && pick.tmdbId);
+    if (!tmdbId) throw new Error('No title chosen.');
+    if (target.source === 'local') {
+      const d = await catalog.details(type, tmdbId);
+      const meta = { tmdbId, poster: d.poster, backdrop: d.backdrop, overview: d.overview, genres: d.genres || [], score: d.score, rating: d.rating, year: d.year, runtime: d.runtime || null, title: d.title, user: true };
+      const ids = new Set(target.ids || []);
+      store.update('library', l => ({ ...l, items: l.items.map(i => (ids.has(i.id) ? { ...i, meta, ...(d.rating && i.ratingSource !== 'user' ? { rating: d.rating, ratingSource: 'tmdb' } : {}) } : i)) }));
+      return { source: 'local' };
+    }
+    if (target.source === 'physical') {
+      for (const id of target.ids || []) await physical.setMatch(String(id), { type, tmdbId });
+      return { source: 'physical', type, tmdbId };
+    }
+    const key = `${target.type === 'tv' ? 'tv' : 'movie'}:${Number(target.tmdbId)}`;
+    store.update('titleFixes', f => ({ ...(f || {}), [key]: { type, tmdbId } }));
+    return { source: 'catalog', type, tmdbId };
+  });
+  handle('titles:fixes', () => store.get('titleFixes') || {});
 
   // Physical media: shared by every profile; changes need the settings PIN.
   handle('physical:list', () => { physical.run(); return { items: physical.list(), ...physical.status(), formats: physical.FORMATS }; });
@@ -327,11 +351,23 @@ function registerIpc() {
   handle('yt:channels', () => youtube.list());
   // Games: emulators and their games (games.js).
   const games = require('./games');
-  games.init(win, payload => win && !win.isDestroyed() && win.webContents.send('games:state', payload));
+  games.init(win, (payload, channel = 'games:state') => win && !win.isDestroyed() && win.webContents.send(channel, payload));
   handle('games:list', opts => games.list(opts));
   handle('games:status', () => games.status());
   handle('games:launch', (system, game) => games.launch(system, game));
   handle('games:quit', () => games.quit());
+  handle('games:details', id => games.details(id));
+  handle('games:search', (id, text) => games.searchFor(id, text));
+  handle('games:setMatch', (id, igdbId) => { requireAdmin(); return games.setMatch(id, igdbId); });
+  handle('games:igdb', () => { const k = (store.get('games') || {}).igdb || {}; return { clientId: k.clientId || '', hasSecret: Boolean(k.clientSecret) }; });
+  handle('games:setIgdb', async (clientId, clientSecret) => {
+    requireAdmin();
+    const prev = (store.get('games') || {}).igdb || {};
+    store.update('games', g => ({ ...(g || {}), igdb: { clientId: String(clientId || '').trim(), clientSecret: clientSecret ? String(clientSecret).trim() : prev.clientSecret || '' } }));
+    await require('./igdb').test();
+    games.rematch();
+    return true;
+  });
   handle('games:setMode', (system, mode) => { requireAdmin(); return games.setMode(system, mode); });
   handle('games:chooseRoot', async () => {
     requireAdmin();

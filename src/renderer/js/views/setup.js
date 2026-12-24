@@ -10,6 +10,7 @@ import * as router from '../core/router.js';
 import { editProfile, askNewPin } from './settings.js';
 import { deviceChoice, PAIR_REMOTE, PAIR_XBOX } from '../components/controller.js';
 import { avatar } from './profiles.js';
+import * as padmode from '../core/padmode.js';
 import { signInFlow } from './services.js';
 
 export const chrome = false;
@@ -140,7 +141,7 @@ const STEPS = [
       paint();
       // While testing, Back and arrows only light up their chip; Next/Back buttons still work by mouse or OK.
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-5)' } },
-        deviceChoice(device, async id => { device = id; await api.settings.setDevice(id).catch(() => {}); paint(); }),
+        deviceChoice(device, async id => { device = id; await api.settings.setDevice(id).catch(() => {}); padmode.setDevice(id); paint(); }),
         guide);
     }
   },

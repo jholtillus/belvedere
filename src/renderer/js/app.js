@@ -22,6 +22,8 @@ import * as settings from './views/settings.js';
 import * as setup from './views/setup.js';
 import * as youtube from './views/youtube.js';
 import * as games from './views/games.js';
+import * as game from './views/game.js';
+import * as padmode from './core/padmode.js';
 
 const NAV = [['home', 'Home', 'home'], ['discover', 'Discover', 'compass'], ['library', 'Library', 'library'], ['physical', 'Physical media', 'disc'], ['youtube', 'YouTube', 'play'], ['games', 'Games', 'gamepad'], ['services', 'Services', 'tv'], ['search', 'Search', 'search']];
 
@@ -57,7 +59,7 @@ function topbar() {
 
   const items = NAV.map(([id, label, ic]) => h('button.nav-item', { 'data-nav': '', type: 'button', 'data-route': id, on: { click: () => router.go(id, {}, { root: true }) } }, icon(ic), label));
   router.onChange(route => {
-    const top = { details: null, player: null }[route.name] === null ? null : route.name;
+    const top = route.name === 'game' ? 'games' : { details: null, player: null }[route.name] === null ? null : route.name;
     for (const b of items) b.classList.toggle('is-active', b.dataset.route === top);
   });
   return h('header.topbar',
@@ -88,7 +90,9 @@ async function start() {
   const app = h('div.app', topbar(), viewEl);
   document.body.replaceChildren(app);
   router.init(viewEl);
-  for (const [name, view] of Object.entries({ profiles, home, discover, library, physical, youtube, games, services, search, details, player, settings, setup })) router.register(name, view);
+  for (const [name, view] of Object.entries({ profiles, home, discover, library, physical, youtube, games, game, services, search, details, player, settings, setup })) router.register(name, view);
+  padmode.load();
+  router.onChange(route => padmode.pageChanged(route.name));
   router.onChange((route, view) => app.classList.toggle('no-chrome', view.chrome === false || (route.name === 'settings' && !state.profile)));
 
   // Base remote handler: Back walks the stack, Home returns to the home screen,

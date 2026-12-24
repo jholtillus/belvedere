@@ -11,6 +11,7 @@ const { spawn, execFile } = require('child_process');
 const { app, screen } = require('electron');
 const store = require('./store');
 const log = require('./logger');
+const igdb = require('./igdb');
 
 // fullscreen: how the game fills Belvedere's screen.
 //   'borderless': the emulator's window loses its frame and menu and is stretched over the screen
@@ -29,9 +30,9 @@ const SYSTEMS = [
   },
   {
     id: 'gba', name: 'Game Boy Advance', full: 'Game Boy Advance', folder: 'system_gba', color: '#5A3E9B',
-    emulator: 'VisualBoyAdvance', exe: 'VisualBoyAdvance-SDL.exe', ext: ['.gba'],
-    // VisualBoyAdvance-SDL's -F starts in full screen. It needs a game to start.
-    args: (rom, mode) => (mode === 'flag' ? ['-F', rom] : [rom]), modes: ['flag', 'borderless'], fullscreen: 'flag', bare: false
+    emulator: 'VisualBoyAdvance-M', exe: 'visualboyadvance-m.exe', ext: ['.gba'],
+    // VisualBoyAdvance-M: the game as its parameter; -f starts it in full screen.
+    args: (rom, mode) => (mode === 'flag' ? ['-f', rom] : [rom]), modes: ['borderless', 'flag'], fullscreen: 'borderless', bare: true
   },
   {
     id: 'xbox', name: 'Xbox', full: 'Xbox', folder: 'system_xbox', color: '#107C10',
@@ -94,7 +95,7 @@ async function scan() {
     const list = files.map(file => {
       const g = { id: idFor(file), system: sys.id, title: titleOf(file), file: path.basename(file), path: file, cover: coverOf(file) };
       games.set(g.id, g);
-      return { id: g.id, system: sys.id, title: g.title, file: g.file, cover: g.cover ? `media://game/${g.id}` : null };
+      return view(g);
     }).sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
     // A system picture: icon.png (or logo.png) in the system's folder.
     const icon = exists ? ['icon', 'logo'].flatMap(n => IMAGE_EXT.map(e => path.join(dir, n + e))).find(f => fs.existsSync(f)) : null;
@@ -106,7 +107,69 @@ async function scan() {
     });
   }
   cache = { systems, games, icons };
+  matchAll();
   return systems;
+}
+
+// ---------- Game information (IGDB) ----------
+// Kept per game file: { igdbId, name, year, summary, cover, backdrop, genres, rating, developer, user }
+// or { none: true } when IGDB had nothing. A match chosen by hand (user) is never replaced.
+const metaAll = () => store.get('gameMeta') || {};
+const metaOf = id => metaAll()[id] || null;
+function view(g) {
+  const m = metaOf(g.id);
+  const info = m && !m.none ? m : null;
+  return {
+    id: g.id, system: g.system, file: g.file, fileTitle: g.title,
+    title: info ? info.name : g.title,
+    cover: g.cover ? `media://game/${g.id}` : info ? info.cover : null,
+    year: info ? info.year : null, matched: Boolean(info), userMatch: Boolean(info && info.user)
+  };
+}
+function saveMeta(id, meta) { store.update('gameMeta', all => ({ ...(all || {}), [id]: meta })); }
+
+let matching = false;
+async function matchAll() {
+  if (matching || !cache || !igdb.hasKeys()) return;
+  matching = true;
+  let changed = 0;
+  try {
+    for (const g of cache.games.values()) {
+      if (metaOf(g.id)) continue;
+      try { const m = await igdb.match(g.title, g.system); saveMeta(g.id, m ? { ...m, user: false } : { none: true }); changed++; }
+      catch (e) { if (/KEYS/.test(e.code || '')) break; log.warn('games: IGDB match failed', g.title, e.message); }
+      if (changed && changed % 10 === 0) refreshViews();
+    }
+  } finally { matching = false; if (changed) refreshViews(); }
+}
+function refreshViews() {
+  if (!cache) return;
+  for (const s of cache.systems) s.games = s.games.map(x => view(cache.games.get(x.id))).sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
+  notify({ changed: true }, 'games:changed');
+}
+
+async function details(id) {
+  if (!cache) await scan();
+  const g = cache.games.get(id);
+  if (!g) throw Object.assign(new Error('That game is no longer in the folder.'), { code: 'NO_GAME' });
+  const sys = cache.systems.find(s => s.id === g.system);
+  const m = metaOf(id);
+  const info = m && !m.none ? m : {};
+  return { ...view(g), systemName: sys.name, systemColor: sys.color, emulator: sys.emulator, summary: info.summary || null, genres: info.genres || [], rating: info.rating || null, developer: info.developer || null, backdrop: info.backdrop || null, igdbId: info.igdbId || null, hasKeys: igdb.hasKeys() };
+}
+const searchFor = (id, text) => { const g = cache && cache.games.get(id); return igdb.search(text, g ? g.system : null); };
+// Choose the IGDB game by hand, or none (igdbId null): the file's name is used then.
+async function setMatch(id, igdbId) {
+  if (!cache || !cache.games.get(id)) throw new Error('NO_GAME');
+  if (!igdbId) saveMeta(id, { none: true, user: true });
+  else { const m = await igdb.byId(igdbId); if (!m) throw new Error('NOT_FOUND'); saveMeta(id, { ...m, user: true }); }
+  refreshViews();
+  return details(id);
+}
+// Keys changed: games IGDB had nothing for are looked up again.
+function rematch() {
+  store.update('gameMeta', all => Object.fromEntries(Object.entries(all || {}).filter(([, m]) => m.user || !m.none)));
+  matchAll();
 }
 const list = async ({ refresh = false } = {}) => (cache && !refresh ? cache.systems : scan());
 
@@ -116,6 +179,7 @@ function fileFor(id) {
   const g = cache.games.get(id);
   return g ? g.cover : null;
 }
+
 
 // ---------- Placing the emulator's window (Windows) ----------
 // A small PowerShell helper finds the emulator's main window and either makes it
@@ -222,7 +286,7 @@ const VK = { ctrl: 'A2', alt: 'A4', shift: 'A0', enter: '0D', f: '46' };
 const vkList = hotkey => (hotkey || '').split('+').map(k => VK[k]).filter(Boolean).join(',');
 
 let running = null; // { child, system, title, startedAt }
-let notify = () => {};
+let notify = () => {}; // (payload, channel = 'games:state')
 let getWin = () => null;
 
 function placeWindow(child, sys, mode) {
@@ -290,4 +354,4 @@ function setMode(systemId, mode) {
 function init(win, send) { getWin = () => win; notify = send; }
 const status = () => ({ root: settings().root, running: running ? { system: running.system, title: running.title } : null });
 
-module.exports = { SYSTEMS, init, list, scan, launch, quit, setRoot, setMode, status, fileFor, titleOf };
+module.exports = { SYSTEMS, init, list, scan, launch, quit, setRoot, setMode, status, fileFor, titleOf, details, searchFor, setMatch, rematch, matchAll };

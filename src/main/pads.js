@@ -17,6 +17,18 @@ public static class BelvederePads {
   [StructLayout(LayoutKind.Sequential)] public struct STATE { public uint Packet; public ushort Buttons; public byte LT, RT; public short LX, LY, RX, RY; }
   [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")] static extern uint Get14(uint i, out STATE s);
   [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")] static extern uint Get910(uint i, out STATE s);
+  [StructLayout(LayoutKind.Sequential)] public struct BATTERY { public byte Type; public byte Level; }
+  [DllImport("xinput1_4.dll", EntryPoint = "XInputGetBatteryInformation")] static extern uint Battery14(uint i, byte devType, out BATTERY b);
+  // w: wired; 0-3: empty, low, medium, full; u: not known; -: no controller
+  static string Charge(uint i) {
+    if (old) return "u";
+    BATTERY b;
+    try { if (Battery14(i, 0, out b) != 0) return "u"; } catch { return "u"; }
+    if (b.Type == 0) return "-";
+    if (b.Type == 1) return "w";
+    if (b.Type == 0xFF) return "u";
+    return b.Level.ToString();
+  }
   static bool old = false;
   static bool On(uint i) {
     STATE s;
@@ -24,10 +36,13 @@ public static class BelvederePads {
     catch (DllNotFoundException) { old = true; return Get910(i, out s) == 0; }
   }
   public static void Watch() {
-    string last = "";
+    string last = "", charge = "----"; int n = 0;
     while (true) {
-      string now = "";
-      for (uint i = 0; i < 4; i++) now += On(i) ? "1" : "0";
+      string slots = "";
+      for (uint i = 0; i < 4; i++) slots += On(i) ? "1" : "0";
+      // Battery every few seconds, and as soon as a controller comes or goes.
+      if (n++ % 8 == 0 || !last.StartsWith(slots)) { charge = ""; for (uint i = 0; i < 4; i++) charge += slots[(int)i] == '1' ? Charge(i) : "-"; }
+      string now = slots + " " + charge;
       if (now != last) { Console.WriteLine("PADS " + now); Console.Out.Flush(); last = now; }
       Thread.Sleep(700);
     }
@@ -39,6 +54,8 @@ public static class BelvederePads {
 
 let helper = null;
 let slots = [false, false, false, false];
+const BATTERY = c => ({ w: 'wired', u: null, '-': null, 0: 'empty', 1: 'low', 2: 'medium', 3: 'full' })[c];
+let battery = [null, null, null, null]; // per slot: full, medium, low, empty, wired or null
 let send = () => {};
 let users = 0;
 
@@ -52,8 +69,8 @@ function start() {
   p.stdout.on('data', d => {
     buf += d; let i;
     while ((i = buf.indexOf('\n')) >= 0) {
-      const m = /PADS ([01]{4})/.exec(buf.slice(0, i)); buf = buf.slice(i + 1);
-      if (m) { slots = [...m[1]].map(c => c === '1'); send({ slots, source: 'xinput' }); }
+      const m = /PADS ([01]{4})(?: ([-wu0-3]{4}))?/.exec(buf.slice(0, i)); buf = buf.slice(i + 1);
+      if (m) { slots = [...m[1]].map(c => c === '1'); battery = [...(m[2] || '----')].map(BATTERY); send({ slots, battery, source: 'xinput' }); }
     }
   });
   const gone = () => { if (helper === p) helper = null; };
@@ -65,7 +82,7 @@ function stop() { if (helper) { try { helper.kill(); } catch { /* gone */ } help
 function watch(on) {
   users = Math.max(0, users + (on ? 1 : -1));
   if (users > 0) start(); else stop();
-  return { slots, source: process.platform === 'win32' ? 'xinput' : 'none' };
+  return { slots, battery, source: process.platform === 'win32' ? 'xinput' : 'none' };
 }
 
 function init(sender) { send = sender; app.on('before-quit', stop); }

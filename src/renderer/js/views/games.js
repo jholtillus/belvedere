@@ -53,20 +53,33 @@ function systemRow(system) {
       : h('div.game-empty', system.found ? `No games yet. Put ${system.name} games in ${system.folder}.` : `Make the folder ${system.folder} to add ${system.name} games.`));
 }
 
+// Windows reports a controller's battery in four steps, not as a percentage.
+const BATTERY_STEPS = { full: 4, medium: 3, low: 2, empty: 1 };
+const BATTERY_TEXT = { full: 'battery full', medium: 'battery medium', low: 'battery low', empty: 'battery empty', wired: 'wired' };
+function batteryGauge(level) {
+  if (level === 'wired') return h('span.pad-battery.is-wired', { title: 'Wired' }, 'Wired');
+  const steps = BATTERY_STEPS[level];
+  const tone = steps >= 3 ? 'good' : steps === 2 ? 'warn' : 'bad';
+  return h('span.pad-battery', { class: `is-${tone}`, title: BATTERY_TEXT[level] },
+    h('span.pad-battery-cells', [1, 2, 3, 4].map(i => h('span', { class: i <= steps ? 'on' : '' }))),
+    h('span.pad-battery-label', level[0].toUpperCase() + level.slice(1)));
+}
+
 // Player 1 to 4: a panel for each controller connected, by its slot (the lit
 // quarter of its Xbox button). Outside Windows, the controllers the page sees.
 function padBar() {
   const bar = h('div.pad-bar', { 'aria-live': 'polite' });
-  let slots = null;
+  let slots = null, battery = [];
   const paint = () => {
     const list = slots || padmode.connectedPads();
     const on = list.map((v, i) => v ? i + 1 : 0).filter(Boolean);
     bar.replaceChildren(...(on.length
-      ? on.map(n => h('div.pad-slot', { 'aria-label': `Player ${n} connected` }, icon('gamepad'), h('span', `Player ${n}`)))
+      ? on.map(n => { const b = battery[n - 1]; return h('div.pad-slot', { 'aria-label': `Player ${n} connected${b ? `, ${BATTERY_TEXT[b]}` : ''}` }, icon('gamepad'), h('span', `Player ${n}`), b ? batteryGauge(b) : null); })
       : [h('span.pad-none', 'No controllers connected')]));
   };
-  const stopPads = api.games.onPads ? api.games.onPads(st => { if (st && st.slots) { slots = st.slots; paint(); } }) : null;
-  if (api.games.pads) api.games.pads(true).then(st => { if (st && st.source === 'xinput') { slots = st.slots; paint(); } }).catch(() => {});
+  const take = st => { if (st && st.slots) { slots = st.slots; battery = st.battery || []; paint(); } };
+  const stopPads = api.games.onPads ? api.games.onPads(take) : null;
+  if (api.games.pads) api.games.pads(true).then(st => { if (st && st.source === 'xinput') take(st); }).catch(() => {});
   let seen = '';
   const timer = setInterval(() => { if (slots || !bar.isConnected) return; const now = padmode.connectedPads().join(); if (now !== seen) { seen = now; paint(); } }, 700);
   const stopWatch = () => clearInterval(timer);

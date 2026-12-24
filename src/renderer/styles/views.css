@@ -316,3 +316,11 @@ html.reduce-motion .game-bg { transition: none; }
 .pad-slot { display: inline-flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-5); border-radius: var(--r-lg); background: var(--surface-2, rgba(255, 255, 255, .06)); border: 1px solid color-mix(in srgb, var(--accent, #d9b77a) 45%, transparent); color: var(--text); font-weight: 600; animation: fade-in var(--t-med) var(--ease) backwards; }
 .pad-slot svg { color: var(--accent, #d9b77a); }
 .pad-none { color: var(--text-3, var(--text-2)); font-size: var(--fs-sm); }
+.pad-battery { display: inline-flex; align-items: center; gap: var(--s-2); margin-left: var(--s-2); font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
+.pad-battery-cells { display: inline-grid; grid-template-columns: repeat(4, 1fr); gap: 2px; width: 3.2rem; height: 1rem; padding: 2px; border: 1.5px solid rgba(255, 255, 255, .45); border-radius: 4px; position: relative; }
+.pad-battery-cells::after { content: ""; position: absolute; right: -5px; top: 30%; width: 3px; height: 40%; border-radius: 0 2px 2px 0; background: rgba(255, 255, 255, .45); }
+.pad-battery-cells > span { border-radius: 1.5px; background: rgba(255, 255, 255, .08); }
+.pad-battery.is-good .pad-battery-cells > span.on { background: #3fb950; }
+.pad-battery.is-warn .pad-battery-cells > span.on { background: #e3b341; }
+.pad-battery.is-bad .pad-battery-cells > span.on { background: #f85149; }
+.pad-battery.is-bad .pad-battery-label { color: #f85149; }

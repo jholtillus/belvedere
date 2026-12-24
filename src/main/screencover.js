@@ -36,11 +36,16 @@ function belvedereUp() {
 // A Belvedere window (its own, a service, a review page) has the keyboard.
 const belvedereFocused = () => Boolean(BrowserWindow.getFocusedWindow());
 
+// A little past the screen's edges, set twice: between screens with different
+// scaling Windows sizes a window for the old screen's scaling on the first call,
+// which left a strip showing.
+const over = d => ({ x: d.bounds.x - 4, y: d.bounds.y - 4, width: d.bounds.width + 8, height: d.bounds.height + 8 });
+function place(w, d) { const b = over(d), c = w.getBounds(); if (c.x === b.x && c.y === b.y && c.width === b.width && c.height === b.height) return; w.setBounds(b); w.setBounds(b); }
 function coverFor(display) {
   let w = covers.get(display.id);
-  if (w && !w.isDestroyed()) { w.setBounds(display.bounds); return w; }
+  if (w && !w.isDestroyed()) return w;
   w = new BrowserWindow({
-    ...display.bounds, show: false, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false,
+    ...over(display), show: false, frame: false, enableLargerThanScreen: true, resizable: false, movable: false, minimizable: false, maximizable: false,
     fullscreenable: false, skipTaskbar: true, focusable: false, hasShadow: false, backgroundColor: '#000000',
     title: 'Belvedere screen cover', webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
   });
@@ -55,7 +60,7 @@ function coverFor(display) {
 function show() {
   const list = otherDisplays();
   if (!list.length) return;
-  for (const d of list) { const w = coverFor(d); w.setBounds(d.bounds); if (!w.isVisible()) w.showInactive(); }
+  for (const d of list) { const w = coverFor(d); if (!w.isVisible()) w.showInactive(); place(w, d); }
   // Covers for screens that are gone, or that Belvedere is now on.
   const keep = new Set(list.map(d => d.id));
   for (const [id, w] of covers) if (!keep.has(id) && !w.isDestroyed()) w.hide();

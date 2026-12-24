@@ -70,7 +70,7 @@ function start() {
     buf += d; let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const m = /PADS ([01]{4})(?: ([-wu0-3]{4}))?/.exec(buf.slice(0, i)); buf = buf.slice(i + 1);
-      if (m) { slots = [...m[1]].map(c => c === '1'); battery = [...(m[2] || '----')].map(BATTERY); send({ slots, battery, source: 'xinput' }); }
+      if (m) { slots = [...m[1]].map(c => c === '1'); battery = [...(m[2] || '----')].map(BATTERY); send({ slots, battery, source: 'xinput' }); warnLow(); }
     }
   });
   const gone = () => { if (helper === p) helper = null; };
@@ -78,13 +78,29 @@ function start() {
 }
 function stop() { if (helper) { try { helper.kill(); } catch { /* gone */ } helper = null; } }
 
-// The Games tab opens (true) or closes (false).
+// A controller down to its last bar: a notice every 10 minutes, for 5 seconds.
+const WARN_EVERY = 10 * 60 * 1000;
+const warned = [0, 0, 0, 0];
+function warnLow() {
+  const now = Date.now();
+  battery.forEach((b, i) => {
+    if (b !== 'empty') { if (!slots[i]) warned[i] = 0; return; }
+    if (now - warned[i] < WARN_EVERY) return;
+    warned[i] = now;
+    require('./notice').show(`Player ${i + 1}: battery low`, 'Charge or change its batteries soon.');
+  });
+}
+// Checked each minute too, as the battery reading may not change for a long time.
+setInterval(() => { if (helper) warnLow(); }, 60 * 1000).unref();
+
+// The Games tab opens (true) or closes (false). The helper runs all the time on
+// Windows (for the low battery notice); this only reports the slots.
 function watch(on) {
   users = Math.max(0, users + (on ? 1 : -1));
-  if (users > 0) start(); else stop();
+  start();
   return { slots, battery, source: process.platform === 'win32' ? 'xinput' : 'none' };
 }
 
-function init(sender) { send = sender; app.on('before-quit', stop); }
+function init(sender) { send = sender; app.on('before-quit', stop); start(); }
 
 module.exports = { init, watch };

@@ -285,6 +285,11 @@ public static class BelvedereWin {
     SetWindowPos(h, IntPtr.Zero, x - l, y - t, w + l + r, hh + t + b, 0x0004 | 0x0040);
     return false;
   }
+  // Above the taskbar (a window that only nearly fills the screen leaves it showing).
+  public static void Topmost(IntPtr h) {
+    if (((long)GetLong(h, -20) & 0x8L) != 0) return;
+    SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+  }
   public static void Center(IntPtr h, int x, int y, int w, int hh) {
     ShowWindow(h, 9);
     RECT r = Rect(h); int ww = Math.Min(r.Right - r.Left, w), wh = Math.Min(r.Bottom - r.Top, hh);
@@ -327,6 +332,7 @@ public static class BelvedereWin {
 }
 "@
 [BelvedereWin]::Aware()
+function Alive { return [bool](Get-Process -Id $TargetPid -ErrorAction SilentlyContinue) }
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 150 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 200; $h = [BelvedereWin]::Find([uint32]$TargetPid) }
 if ($h -eq [IntPtr]::Zero) { exit 1 }
@@ -334,10 +340,11 @@ Start-Sleep -Milliseconds 700
 $h = [BelvedereWin]::Find([uint32]$TargetPid)
 if ($Mode -eq 'borderless') {
   # Kept over the screen for a while: emulators resize their window once the game has loaded.
-  for ($i = 0; $i -lt 40; $i++) {
-    $h = [BelvedereWin]::Find([uint32]$TargetPid)
-    if ($h -ne [IntPtr]::Zero) { [BelvedereWin]::Borderless($h, $X, $Y, $W, $H); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) } }
-    Start-Sleep -Milliseconds 400
+  # Then for the rest of the game, since some (Project64) put their menu bar back.
+  for ($i = 0; Alive; $i++) {
+    $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
+    if ($h -ne [IntPtr]::Zero) { [BelvedereWin]::Borderless($h, $X, $Y, $W, $H); [BelvedereWin]::Topmost($h); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) } }
+    if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
   }
 } elseif ($Mode -eq 'native') {
   [BelvedereWin]::Front($h)
@@ -353,12 +360,13 @@ if ($Mode -eq 'borderless') {
   # since the frame changes size between screens with different scaling.
   [BelvedereWin]::Center($h, $X, $Y, $W, $H)
   Start-Sleep -Milliseconds 400
-  $fits = 0
-  for ($i = 0; $i -lt 40 -and $fits -lt 3; $i++) {
+  # Kept above the taskbar, and kept in place, for the rest of the game.
+  for ($i = 0; Alive; $i++) {
     $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
-    if ([BelvedereWin]::Fill($h, $X, $Y, $W, $H)) { $fits++ } else { $fits = 0 }
+    $null = [BelvedereWin]::Fill($h, $X, $Y, $W, $H)
+    [BelvedereWin]::Topmost($h)
     if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) }
-    Start-Sleep -Milliseconds 400
+    if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
   }
 } elseif ($Mode -eq 'move') {
   # Started full screen on the main screen by its own option: wait for that, then
@@ -547,14 +555,15 @@ function targetRect() {
 }
 
 function placeWindow(child, sys, mode) {
-  if (process.platform !== 'win32') return;
+  if (process.platform !== 'win32') return null;
   const r = targetRect();
   if (mode === 'flag') mode = 'move';
   const script = path.join(app.getPath('userData'), 'games-window.ps1');
-  try { fs.writeFileSync(script, PLACE_PS1); } catch (e) { log.warn(`games: helper not written: ${e.message}`); return; }
+  try { fs.writeFileSync(script, PLACE_PS1); } catch (e) { log.warn(`games: helper not written: ${e.message}`); return null; }
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
     '-TargetPid', String(child.pid), '-Mode', mode, '-X', String(r.x), '-Y', String(r.y), '-W', String(r.width), '-H', String(r.height), '-Keys', vkList(sys.hotkey) || ''];
-  execFile('powershell.exe', args, { windowsHide: true, timeout: 60000 }, err => { if (err && !err.killed) log.warn(`games: window placement: ${err.message}`); });
+  // Runs until the game ends (it keeps the window in place); stopped then.
+  return execFile('powershell.exe', args, { windowsHide: true }, err => { if (err && !err.killed) log.warn(`games: window placement: ${err.message}`); });
 }
 
 async function launch(systemId, gameId) {
@@ -577,13 +586,15 @@ async function launch(systemId, gameId) {
   child.once('exit', () => done());
   const done = () => {
     if (!running || running.child !== child) return;
+    const { placer } = running;
     running = null;
     stopQuitWatch();
+    if (placer) { try { placer.kill(); } catch { /* gone */ } }
     notify({ running: false });
     const win = getWin();
     if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.webContents.focus(); }
   };
-  placeWindow(child, sys, mode);
+  running.placer = placeWindow(child, sys, mode);
   watchForQuit();
   return { running: true, title: running.title };
 }

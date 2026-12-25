@@ -31,7 +31,6 @@ function belvedereDisplay() {
 const otherDisplays = () => { const own = belvedereDisplay(); return own ? screen.getAllDisplays().filter(d => d.id !== own.id) : []; };
 function belvedereUp() {
   const win = getWin();
-  if (isGameRunning() && win && !win.isDestroyed()) return true; // hidden behind the game while it runs
   return Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized());
 }
 // A Belvedere window (its own, a service, a review page) has the keyboard.
@@ -201,7 +200,7 @@ function init(getter, gameRunning) {
     if (!win || win.isDestroyed() || win.__coverWatched) return;
     win.__coverWatched = true;
     win.on('show', onShow); win.on('restore', onShow);
-    win.on('minimize', hide); win.on('hide', () => { if (!isGameRunning()) hide(); });
+    win.on('minimize', hide); win.on('hide', hide);
     win.once('ready-to-show', onShow);
     win.webContents.once('did-finish-load', onShow);
     win.once('closed', () => { hide(); for (const w of covers.values()) if (!w.isDestroyed()) w.destroy(); });

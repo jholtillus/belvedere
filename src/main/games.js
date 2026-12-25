@@ -367,6 +367,19 @@ public static class BelvedereWin {
     if (joined) AttachThreadInput(me, fgThread, false);
   }
   // A full-screen window moved whole onto another screen (no style changes).
+  // The window is minimized, or its middle is off Belvedere's screen (Dolphin can
+  // open its game window where it last was, even off every screen).
+  public static bool Lost(IntPtr h, int x, int y, int w, int hh) {
+    if (IsIconic(h)) return true;
+    RECT r = Rect(h); int cx = (r.Left + r.Right) / 2, cy = (r.Top + r.Bottom) / 2;
+    return cx < x || cy < y || cx >= x + w || cy >= y + hh;
+  }
+  // Brought back onto Belvedere's screen: full screen size stays full screen there.
+  public static void Bring(IntPtr h, int x, int y, int w, int hh) {
+    if (IsIconic(h)) ShowWindow(h, 9);
+    RECT r = Rect(h);
+    if (r.Right - r.Left >= w && r.Bottom - r.Top >= hh) Move(h, x, y, w, hh); else Center(h, x, y, w, hh);
+  }
   public static void Move(IntPtr h, int x, int y, int w, int hh) { SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0004 | 0x0040); }
   public static void Press(string keys) {
     byte[] vks = Array.ConvertAll(keys.Split(','), s => Convert.ToByte(s, 16));
@@ -381,9 +394,15 @@ function Alive { return [bool](Get-Process -Id $TargetPid -ErrorAction SilentlyC
 # Kept above Belvedere (whose window is full screen too) for the rest of the game,
 # and brought to the front for the first several seconds.
 function KeepUp {
-  Ready
+  $lost = 0
   for ($i = 0; Alive; $i++) {
     $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $script:h = $n }
+    # Off Belvedere's screen (or minimized) on two checks in a row: brought back.
+    if ($script:h -ne [IntPtr]::Zero -and [BelvedereWin]::Lost($script:h, $X, $Y, $W, $H)) { $lost++ } else { $lost = 0 }
+    if ($lost -ge 2) {
+      [Console]::Out.WriteLine('OFFSCREEN ' + [BelvedereWin]::Describe($script:h)); [Console]::Out.Flush()
+      [BelvedereWin]::Bring($script:h, $X, $Y, $W, $H); [BelvedereWin]::Front($script:h); $lost = 0
+    }
     if ($script:h -ne [IntPtr]::Zero) { [BelvedereWin]::Topmost($script:h); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($script:h)) { [BelvedereWin]::Front($script:h) } }
     if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
   }
@@ -395,15 +414,12 @@ if ($h -eq [IntPtr]::Zero) { [Console]::Out.WriteLine('NOWINDOW'); exit 1 }
 Start-Sleep -Milliseconds $Settle
 $h = [BelvedereWin]::Find([uint32]$TargetPid)
 [Console]::Out.WriteLine('PLACING ' + [BelvedereWin]::Describe($h)); [Console]::Out.Flush()
-# Belvedere hides its own window once the game's is in place (READY).
-function Ready { [Console]::Out.WriteLine('READY ' + [BelvedereWin]::Describe($script:h)); [Console]::Out.Flush() }
 if ($Mode -eq 'borderless') {
   # Kept over the screen for a while: emulators resize their window once the game has loaded.
   # Then for the rest of the game, since some (Project64) put their menu bar back.
   for ($i = 0; Alive; $i++) {
     $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
     if ($h -ne [IntPtr]::Zero) { [BelvedereWin]::Borderless($h, $X, $Y, $W, $H); [BelvedereWin]::Topmost($h); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) } }
-    if ($i -eq 1) { Ready }
     if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
   }
 } elseif ($Mode -eq 'native') {
@@ -428,7 +444,6 @@ if ($Mode -eq 'borderless') {
     $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
     $null = [BelvedereWin]::Fill($h, $X, $Y, $W, $H)
     [BelvedereWin]::Topmost($h)
-    if ($i -eq 1) { Ready }
     if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) }
     if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
   }
@@ -461,6 +476,7 @@ function stopQuitWatch() { require('./gamemenu').stop(); }
 function prepare(sys, exe, mode) {
   if (sys.id === 'n64' && mode === 'borderless') return prepareProject64(exe);
   if (sys.id === 'xbox') return prepareXemu(exe, mode);
+  if (sys.id === 'gc') return prepareDolphin(exe);
   if (sys.id !== 'nes' || !/qfceux/i.test(path.basename(exe))) return;
   const os = require('os');
   const dirs = [process.env.FCEUX_HOME && path.join(process.env.FCEUX_HOME, '.fceux'), path.dirname(exe), path.dirname(path.dirname(exe)), path.join(os.homedir(), '.fceux'), process.env.APPDATA && path.join(process.env.APPDATA, 'fceux'), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'fceux')].filter(Boolean);
@@ -560,6 +576,26 @@ function prepareXemu(exe, mode) {
   } catch (e) { log.warn(`games: xemu settings: ${e.message}`); }
 }
 
+// Dolphin: its game window opens where it last was, saved in Qt.ini, which can be
+// off every screen (a screen since moved or unplugged). The saved place is cleared,
+// so it opens on the main screen, for Belvedere to place. Qt.ini is in User\Config
+// next to Dolphin.exe (portable), in Documents\Dolphin Emulator or in
+// AppData\Roaming\Dolphin Emulator.
+function prepareDolphin(exe) {
+  const home = process.env.USERPROFILE || '';
+  const dirs = [path.join(path.dirname(exe), 'User'), home && path.join(home, 'Documents', 'Dolphin Emulator'), process.env.APPDATA && path.join(process.env.APPDATA, 'Dolphin Emulator')].filter(Boolean);
+  for (const dir of dirs) {
+    const file = path.join(dir, 'Config', 'Qt.ini');
+    if (!fs.existsSync(file)) continue;
+    try {
+      editFile(file, t => {
+        const lines = t.split(/\r?\n/); let section = '';
+        return lines.filter(l => { const m = /^\s*\[(.+)\]\s*$/.exec(l); if (m) section = m[1].toLowerCase(); return !(section === 'renderwidget' && /^\s*geometry\s*=/i.test(l)); }).join(t.includes('\r\n') ? '\r\n' : '\n');
+      });
+    } catch (e) { log.warn(`games: Dolphin settings: ${e.message}`); }
+  }
+}
+
 // Virtual-key codes for the full-screen hotkeys (left-hand modifiers: xemu checks for them).
 const VK = { ctrl: 'A2', alt: 'A4', shift: 'A0', enter: '0D', f: '46' };
 const vkList = hotkey => (hotkey || '').split('+').map(k => VK[k]).filter(Boolean).join(',');
@@ -573,16 +609,6 @@ function targetRect() {
   const win = getWin();
   const display = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
   return screen.dipToScreenRect(win && !win.isDestroyed() ? win : null, display.bounds);
-}
-
-// The game's window is in place: Belvedere's own window is hidden for the rest of
-// the game, so nothing of Belvedere can stay in front of it (it comes back when
-// the game ends).
-function onReady(child) {
-  if (!running || running.child !== child || running.hid) return;
-  running.hid = true;
-  const win = getWin();
-  if (win && !win.isDestroyed() && win.isVisible()) win.hide();
 }
 
 function placeWindow(child, sys, mode) {
@@ -602,7 +628,6 @@ function placeWindow(child, sys, mode) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (!line) continue;
       log.info(`games: window ${line.slice(0, 200)}`);
-      if (line.startsWith('READY')) onReady(child);
     }
   });
   p.once('error', e => log.warn(`games: window placement: ${e.message}`));

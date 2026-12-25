@@ -153,18 +153,22 @@ async function scan() {
 const metaAll = () => store.get('gameMeta') || {};
 const metaOf = id => metaAll()[id] || null;
 // ---------- Locked games ----------
-// A locked game asks for the settings PIN each time it starts, on every profile.
-// Locking and unlocking also take the PIN (main.js checks it), on any profile.
+// A locked game's page opens only with the settings PIN, on every profile; once
+// open, the game plays without asking again (for half an hour). Locking and
+// unlocking also take the PIN (main.js checks it), on any profile.
 const locks = () => store.get('gameLocks') || {};
 const isLocked = id => Boolean(locks()[id]);
 function setLock(id, on) {
   if (!cache || !cache.games.get(id)) throw new Error('NO_GAME');
   store.update('gameLocks', all => { const next = { ...(all || {}) }; if (on) next[id] = true; else delete next[id]; return next; });
   for (const sys of cache.systems) for (const v of sys.games) if (v.id === id) v.locked = isLocked(id); // the list shows it without a rescan
+  if (on) allowOnce(id); // locked from its open page: it stays open
   return isLocked(id);
 }
-const openOnce = new Map(); // game id -> until when one start is allowed (after the PIN)
-const allowOnce = id => openOnce.set(id, Date.now() + 2 * 60 * 1000);
+const openOnce = new Map(); // game id -> until when its page (and Play) is open, after the PIN
+const allowOnce = id => openOnce.set(id, Date.now() + 30 * 60 * 1000);
+const lockedNow = id => isLocked(id) && (openOnce.get(id) || 0) < Date.now();
+const lockedError = () => Object.assign(new Error('This game is locked. Enter the settings PIN to open it.'), { code: 'GAME_LOCKED' });
 
 function view(g) {
   const m = metaOf(g.id);
@@ -202,6 +206,7 @@ async function details(id) {
   if (!cache) await scan();
   const g = cache.games.get(id);
   if (!g) throw Object.assign(new Error('That game is no longer in the folder.'), { code: 'NO_GAME' });
+  if (lockedNow(id)) throw lockedError();
   const sys = cache.systems.find(s => s.id === g.system);
   const m = metaOf(id);
   const info = m && !m.none ? m : {};
@@ -209,6 +214,7 @@ async function details(id) {
 }
 const mediaCache = new Map(); // igdbId -> media, for the session
 async function media(id) {
+  if (lockedNow(id)) return { screenshots: [], artworks: [], videos: [] };
   const m = metaOf(id);
   if (!m || !m.igdbId || !igdb.hasKeys()) return { screenshots: [], artworks: [], videos: [] };
   if (!mediaCache.has(m.igdbId)) mediaCache.set(m.igdbId, await igdb.media(m.igdbId));
@@ -277,6 +283,14 @@ public static class BelvedereWin {
     return best;
   }
   public static RECT Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  // "title | class | left,top right,bottom", for Belvedere's log.
+  public static string Describe(IntPtr h) {
+    var t = new System.Text.StringBuilder(200); var c = new System.Text.StringBuilder(200);
+    GetWindowText(h, t, 200); GetClassName(h, c, 200); RECT r = Rect(h);
+    return t + " | " + c + " | " + r.Left + "," + r.Top + " " + r.Right + "," + r.Bottom;
+  }
   public static bool Covers(IntPtr h, int x, int y, int w, int hh) { RECT r = Rect(h); return r.Left <= x && r.Top <= y && r.Right >= x + w && r.Bottom >= y + hh; }
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
   // A status bar along the bottom (Project64's) is kept just below the screen:
@@ -367,6 +381,7 @@ function Alive { return [bool](Get-Process -Id $TargetPid -ErrorAction SilentlyC
 # Kept above Belvedere (whose window is full screen too) for the rest of the game,
 # and brought to the front for the first several seconds.
 function KeepUp {
+  Ready
   for ($i = 0; Alive; $i++) {
     $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $script:h = $n }
     if ($script:h -ne [IntPtr]::Zero) { [BelvedereWin]::Topmost($script:h); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($script:h)) { [BelvedereWin]::Front($script:h) } }
@@ -375,15 +390,20 @@ function KeepUp {
 }
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 150 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 200; $h = [BelvedereWin]::Find([uint32]$TargetPid) }
-if ($h -eq [IntPtr]::Zero) { exit 1 }
+if ($h -eq [IntPtr]::Zero) { [Console]::Out.WriteLine('NOWINDOW'); exit 1 }
+[Console]::Out.WriteLine('FOUND ' + [BelvedereWin]::Describe($h)); [Console]::Out.Flush()
 Start-Sleep -Milliseconds $Settle
 $h = [BelvedereWin]::Find([uint32]$TargetPid)
+[Console]::Out.WriteLine('PLACING ' + [BelvedereWin]::Describe($h)); [Console]::Out.Flush()
+# Belvedere hides its own window once the game's is in place (READY).
+function Ready { [Console]::Out.WriteLine('READY ' + [BelvedereWin]::Describe($script:h)); [Console]::Out.Flush() }
 if ($Mode -eq 'borderless') {
   # Kept over the screen for a while: emulators resize their window once the game has loaded.
   # Then for the rest of the game, since some (Project64) put their menu bar back.
   for ($i = 0; Alive; $i++) {
     $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
     if ($h -ne [IntPtr]::Zero) { [BelvedereWin]::Borderless($h, $X, $Y, $W, $H); [BelvedereWin]::Topmost($h); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) } }
+    if ($i -eq 1) { Ready }
     if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
   }
 } elseif ($Mode -eq 'native') {
@@ -408,6 +428,7 @@ if ($Mode -eq 'borderless') {
     $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
     $null = [BelvedereWin]::Fill($h, $X, $Y, $W, $H)
     [BelvedereWin]::Topmost($h)
+    if ($i -eq 1) { Ready }
     if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) }
     if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
   }
@@ -554,6 +575,16 @@ function targetRect() {
   return screen.dipToScreenRect(win && !win.isDestroyed() ? win : null, display.bounds);
 }
 
+// The game's window is in place: Belvedere's own window is hidden for the rest of
+// the game, so nothing of Belvedere can stay in front of it (it comes back when
+// the game ends).
+function onReady(child) {
+  if (!running || running.child !== child || running.hid) return;
+  running.hid = true;
+  const win = getWin();
+  if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+}
+
 function placeWindow(child, sys, mode) {
   if (process.platform !== 'win32') return null;
   const r = targetRect();
@@ -563,7 +594,19 @@ function placeWindow(child, sys, mode) {
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
     '-TargetPid', String(child.pid), '-Mode', mode, '-X', String(r.x), '-Y', String(r.y), '-W', String(r.width), '-H', String(r.height), '-Keys', vkList(sys.hotkey) || '', '-Settle', String(sys.settle || 700)];
   // Runs until the game ends (it keeps the window in place); stopped then.
-  return execFile('powershell.exe', args, { windowsHide: true }, err => { if (err && !err.killed) log.warn(`games: window placement: ${err.message}`); });
+  const p = spawn('powershell.exe', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  let buf = '';
+  p.stdout.on('data', d => {
+    buf += d; let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line) continue;
+      log.info(`games: window ${line.slice(0, 200)}`);
+      if (line.startsWith('READY')) onReady(child);
+    }
+  });
+  p.once('error', e => log.warn(`games: window placement: ${e.message}`));
+  return p;
 }
 
 async function launch(systemId, gameId) {
@@ -576,10 +619,7 @@ async function launch(systemId, gameId) {
   const game = gameId ? cache.games.get(gameId) : null;
   if (gameId && !game) throw Object.assign(new Error('That game is no longer in the folder. Refresh the Games tab.'), { code: 'NO_GAME' });
   if (!game && !sys.bare) throw Object.assign(new Error(`${sys.emulator} needs a game to start.`), { code: 'NEEDS_GAME' });
-  if (game && isLocked(game.id)) {
-    if ((openOnce.get(game.id) || 0) < Date.now()) throw Object.assign(new Error('This game is locked. Enter the settings PIN to play it.'), { code: 'GAME_LOCKED' });
-    openOnce.delete(game.id); // one start per PIN entry
-  }
+  if (game && lockedNow(game.id)) throw lockedError();
   const mode = modeFor(sys);
   const args = game ? sys.args(game.path, mode) : [];
   try { prepare(sys, info.exe, mode); } catch { /* the emulator starts all the same */ }
@@ -587,7 +627,8 @@ async function launch(systemId, gameId) {
   running = { child, system: sys.id, title: game ? game.title : sys.emulator, startedAt: Date.now() };
   notify({ running: true, system: sys.id, title: running.title });
   child.once('error', e => { log.warn(`games: start failed: ${e.message}`); done(); });
-  child.once('exit', () => done());
+  log.info(`games: started ${sys.emulator} (${mode})${game ? `: ${game.file}` : ''}`);
+  child.once('exit', code => { log.info(`games: ${sys.emulator} closed after ${Math.round((Date.now() - (running && running.child === child ? running.startedAt : Date.now())) / 1000)} s (code ${code})`); done(); });
   const done = () => {
     if (!running || running.child !== child) return;
     const { placer } = running;

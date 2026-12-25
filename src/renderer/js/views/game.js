@@ -62,22 +62,25 @@ function rotateBackdrop(el, pics) {
   const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else if (!document.hidden) next(); }, 12000);
 }
 
-// A locked game: the settings PIN, then one start.
-export async function unlockToPlay(gameId, label) {
+// A locked game: the settings PIN opens its page (and lets it play) for a while.
+export async function unlockGame(gameId, label) {
   const pin = await pinPrompt({
     title: 'Game locked',
-    message: `${label} is locked. Enter the settings PIN to play it.`,
+    message: `${label} is locked. Enter the settings PIN to open it.`,
     verify: async v => { try { await api.games.unlockPlay(gameId, v); return true; } catch (e) { if (e.code === 'NO_PIN' || /settings PIN first/.test(e.message || '')) { toast(e.message, { error: true }); return true; } return false; } }
   });
   return Boolean(pin);
 }
 
-export async function startGame(system, gameId, label, locked = false) {
-  if (locked && !(await unlockToPlay(gameId, label))) return;
+export async function startGame(system, gameId, label) {
   try {
     await api.games.launch(system, gameId);
     toast(`Starting ${label}. Hold View + Menu on the controller for the game menu.`);
-  } catch (e) { toast(e.message || 'The game couldn’t start.', { error: true }); }
+  } catch (e) {
+    // The page was opened long ago: the PIN again, then start.
+    if (e.code === 'GAME_LOCKED' || /is locked/.test(e.message || '')) { if (await unlockGame(gameId, label)) return startGame(system, gameId, label); return; }
+    toast(e.message || 'The game couldn’t start.', { error: true });
+  }
 }
 
 // Lock or unlock the game with the settings PIN, from any profile. A locked game
@@ -110,7 +113,10 @@ export async function render(el, { id }) {
   el.append(h('div.loading', h('div.spinner')));
   let g;
   try { g = await api.games.details(id); }
-  catch (e) { el.replaceChildren(h('div.empty', icon('gamepad'), h('h3', 'Game not found'), h('p', e.message || ''))); return; }
+  catch (e) {
+    if ((e.code === 'GAME_LOCKED' || /is locked/.test(e.message || '')) && await unlockGame(id, 'This game')) { el.replaceChildren(); return render(el, { id }); }
+    if (e.code === 'GAME_LOCKED' || /is locked/.test(e.message || '')) { router.back(); return; }
+    el.replaceChildren(h('div.empty', icon('gamepad'), h('h3', 'Game not found'), h('p', e.message || ''))); return; }
   el.replaceChildren();
   const art = g.cover
     ? h('img', { src: g.cover, alt: '' })
@@ -137,7 +143,7 @@ export async function render(el, { id }) {
         g.genres.length ? h('div.genre-line', g.genres.join(' · ')) : null,
         g.summary ? h('p.overview', g.summary) : !g.hasKeys ? h('p.overview', 'Add your Twitch keys in Settings → Games for box art and a description.') : null,
         h('div.btn-row', { 'data-nav-group': '' },
-          btn('Play', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => (padmode.needsController() ? toast('Connect a game controller and press any button on it to play.', { error: true }) : startGame(g.system, g.id, g.title, g.locked)) }),
+          btn('Play', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => (padmode.needsController() ? toast('Connect a game controller and press any button on it to play.', { error: true }) : startGame(g.system, g.id, g.title)) }),
           lockButton(g)),
         h('div.btn-row.source-row', { 'data-nav-group': '' }, sourceButton(change)),
         h('p.game-file', `${g.emulator} · ${g.file}`))),

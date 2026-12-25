@@ -11,7 +11,7 @@ import { toast } from '../core/ui.js';
 import * as router from '../core/router.js';
 import * as padmode from '../core/padmode.js';
 import * as focus from '../core/focus.js';
-import { startGame } from './game.js';
+import { startGame, unlockGame } from './game.js';
 
 const hue = text => [...text].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
 
@@ -29,7 +29,7 @@ function gameCard(system, g) {
     art.append(img);
   } else art.append(placeholder(system, g));
   if (g.locked) art.append(h('span.game-lock-badge', { title: 'Locked' }, icon('lock')));
-  return h('button.card.card-game', { 'data-nav': '', type: 'button', 'aria-label': `${g.title}, ${system.name}${g.locked ? ', locked' : ''}`, on: { click: () => router.go('game', { id: g.id }) } },
+  return h('button.card.card-game', { 'data-nav': '', type: 'button', 'aria-label': `${g.title}, ${system.name}${g.locked ? ', locked' : ''}`, on: { click: async () => { if (g.locked && !(await unlockGame(g.id, g.title))) return; router.go('game', { id: g.id }); } } },
     art, h('div.card-meta', h('div.card-title', { title: g.title }, g.title), h('div.card-sub', h('span.dot', { style: { background: system.color } }), h('span', [g.year, system.name].filter(Boolean).join(' · ')))));
 }
 const placeholder = (system, g) => h('div.game-placeholder', { style: { background: `linear-gradient(160deg, hsl(${hue(g.title)} 30% 26%), ${system.color} 140%)` } }, h('span', g.title));

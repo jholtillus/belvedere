@@ -61,19 +61,22 @@ const SYSTEMS = [
     // when the game stops), -e the game. -C settings apply to this run only, not
     // saved: no "stop?" question, the game in its own window, not paused when
     // another window has the keyboard, no mouse pointer, and its own full screen
-    // borderless (so Belvedere's game menu can show over it).
+    // borderless (so Belvedere's game menu can show over it). Its window is left
+    // alone for a few seconds while it sets up its picture (it reads the window's
+    // size then; changing it during that failed with "Failed to create swap
+    // chain"), then moved onto Belvedere's screen and put in its own full screen.
     args: (rom, mode) => (rom ? ['-b',
       ...['Dolphin.Interface.ConfirmStop=False', 'Dolphin.Display.RenderToMain=False', `Dolphin.Display.Fullscreen=${mode === 'flag' ? 'True' : 'False'}`,
         'Dolphin.Interface.PauseOnFocusLost=False', 'Dolphin.Interface.CursorVisibility=0', 'Graphics.Settings.BorderlessFullscreen=True'].flatMap(c => ['-C', c]),
       '-e', rom] : []),
-    modes: ['borderless', 'native', 'flag'], fullscreen: 'borderless', hotkey: 'alt+enter', bare: true
+    modes: ['native', 'borderless', 'flag'], fullscreen: 'native', hotkey: 'alt+enter', bare: true, settle: 4000
   }
 ];
 
 const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp'];
 const settings = () => ({ root: 'C:\\emulation', modes: {}, ...(store.get('games') || {}) });
-const MODES_REV = 3; // defaults changed: earlier saved choices for these are dropped once
-const savedModes = g => { const rev = g.modesRev || 0, m = { ...(g.modes || {}) }; if (rev < 2) delete m.n64; if (rev < 3) delete m.xbox; return m; };
+const MODES_REV = 4; // defaults changed: earlier saved choices for these are dropped once
+const savedModes = g => { const rev = g.modesRev || 0, m = { ...(g.modes || {}) }; if (rev < 2) delete m.n64; if (rev < 3) delete m.xbox; if (rev < 4) delete m.gc; return m; };
 const modeFor = sys => { const m = savedModes(settings())[sys.id]; return sys.modes.includes(m) ? m : sys.fullscreen; };
 const idFor = file => crypto.createHash('sha1').update(file.toLowerCase()).digest('hex').slice(0, 16);
 
@@ -240,7 +243,7 @@ function fileFor(id) {
 // a frameless window over Belvedere's screen, or moves it there and presses the
 // emulator's own full-screen key. Coordinates are in physical pixels.
 const PLACE_PS1 = String.raw`
-param([int]$TargetPid, [string]$Mode, [int]$X, [int]$Y, [int]$W, [int]$H, [string]$Keys)
+param([int]$TargetPid, [string]$Mode, [int]$X, [int]$Y, [int]$W, [int]$H, [string]$Keys, [int]$Settle = 700)
 $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices; using System.Threading;
@@ -364,7 +367,7 @@ function Alive { return [bool](Get-Process -Id $TargetPid -ErrorAction SilentlyC
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 150 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 200; $h = [BelvedereWin]::Find([uint32]$TargetPid) }
 if ($h -eq [IntPtr]::Zero) { exit 1 }
-Start-Sleep -Milliseconds 700
+Start-Sleep -Milliseconds $Settle
 $h = [BelvedereWin]::Find([uint32]$TargetPid)
 if ($Mode -eq 'borderless') {
   # Kept over the screen for a while: emulators resize their window once the game has loaded.
@@ -544,7 +547,7 @@ function placeWindow(child, sys, mode) {
   const script = path.join(app.getPath('userData'), 'games-window.ps1');
   try { fs.writeFileSync(script, PLACE_PS1); } catch (e) { log.warn(`games: helper not written: ${e.message}`); return null; }
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
-    '-TargetPid', String(child.pid), '-Mode', mode, '-X', String(r.x), '-Y', String(r.y), '-W', String(r.width), '-H', String(r.height), '-Keys', vkList(sys.hotkey) || ''];
+    '-TargetPid', String(child.pid), '-Mode', mode, '-X', String(r.x), '-Y', String(r.y), '-W', String(r.width), '-H', String(r.height), '-Keys', vkList(sys.hotkey) || '', '-Settle', String(sys.settle || 700)];
   // Runs until the game ends (it keeps the window in place); stopped then.
   return execFile('powershell.exe', args, { windowsHide: true }, err => { if (err && !err.killed) log.warn(`games: window placement: ${err.message}`); });
 }

@@ -51,6 +51,24 @@
 .btn.icon { padding: 0; width: 3rem; }
 .btn.icon.sm { width: 2.5rem; }
 .btn[disabled] { opacity: 0.4; pointer-events: none; }
+/* Gold and cream buttons (and chosen chips) have the focus ring's own colour, so
+   when the controller or pointer is on them they brighten, lift, and take a white
+   ring with a soft glow instead. */
+.btn { transition: transform .12s ease, box-shadow .12s ease, background .12s ease; }
+.btn.accent:is(:focus-visible, .is-focused) {
+  background: linear-gradient(180deg, #f6e2bd, #ddbb86);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px #fffaf0, 0 0 28px rgba(232, 200, 150, 0.6), 0 12px 32px rgba(0, 0, 0, 0.5);
+  transform: translateY(-2px) scale(1.04);
+}
+.btn.primary:is(:focus-visible, .is-focused) {
+  background: #ffffff;
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--accent), 0 0 28px rgba(232, 200, 150, 0.55), 0 12px 32px rgba(0, 0, 0, 0.5);
+  transform: translateY(-2px) scale(1.04);
+}
+.chip.is-on:is(:focus-visible, .is-focused) {
+  background: var(--accent); color: var(--accent-ink); border-color: #fffaf0;
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px #fffaf0, 0 0 20px rgba(232, 200, 150, 0.5);
+}
 .btn-row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
 
 /* ---------- Chips & segmented ---------- */

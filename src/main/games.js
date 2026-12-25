@@ -364,6 +364,15 @@ public static class BelvedereWin {
 "@
 [BelvedereWin]::Aware()
 function Alive { return [bool](Get-Process -Id $TargetPid -ErrorAction SilentlyContinue) }
+# Kept above Belvedere (whose window is full screen too) for the rest of the game,
+# and brought to the front for the first several seconds.
+function KeepUp {
+  for ($i = 0; Alive; $i++) {
+    $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $script:h = $n }
+    if ($script:h -ne [IntPtr]::Zero) { [BelvedereWin]::Topmost($script:h); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($script:h)) { [BelvedereWin]::Front($script:h) } }
+    if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
+  }
+}
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 150 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 200; $h = [BelvedereWin]::Find([uint32]$TargetPid) }
 if ($h -eq [IntPtr]::Zero) { exit 1 }
@@ -379,13 +388,16 @@ if ($Mode -eq 'borderless') {
   }
 } elseif ($Mode -eq 'native') {
   [BelvedereWin]::Front($h)
-  if ([BelvedereWin]::Covers($h, $X, $Y, $W, $H)) { exit 0 }   # already full screen on this screen
+  if ([BelvedereWin]::Covers($h, $X, $Y, $W, $H)) { KeepUp; exit 0 }   # already full screen on this screen
   # Full screen on the other screen (it remembered full screen): out of it first.
   if ($Keys -and [BelvedereWin]::FullOnOwnScreen($h)) { [BelvedereWin]::Press($Keys); Start-Sleep -Milliseconds 900 }
   [BelvedereWin]::Center($h, $X, $Y, $W, $H)
   Start-Sleep -Milliseconds 500
   [BelvedereWin]::Front($h)
+  Start-Sleep -Milliseconds 150
   if ($Keys) { [BelvedereWin]::Press($Keys) }
+  Start-Sleep -Milliseconds 800
+  KeepUp
 } elseif ($Mode -eq 'fill') {
   # Moved onto the screen first (as if dragged), then sized; again until it fits,
   # since the frame changes size between screens with different scaling.
@@ -411,8 +423,10 @@ if ($Mode -eq 'borderless') {
     Start-Sleep -Milliseconds 700
   }
   [BelvedereWin]::Front($h)
+  KeepUp
 } else {
   [BelvedereWin]::Front($h)
+  KeepUp
 }
 exit 0
 `;

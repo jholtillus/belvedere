@@ -7,7 +7,8 @@ import { toast } from '../core/ui.js';
 import * as input from '../core/input.js';
 import * as focus from '../core/focus.js';
 import * as router from '../core/router.js';
-import { editProfile, askNewPin } from './settings.js';
+import { editProfile, askNewPin, displaySection, gamesSection, youtubeSection } from './settings.js';
+import { chip } from '../components/controls.js';
 import { deviceChoice, PAIR_REMOTE, PAIR_XBOX } from '../components/controller.js';
 import { avatar } from './profiles.js';
 import * as padmode from '../core/padmode.js';
@@ -20,13 +21,17 @@ const row = (label, sub, ...controls) => h('div.list-row', { 'data-nav-group': '
 const STEPS = [
   {
     id: 'welcome', title: 'Welcome to Belvedere',
-    lede: 'Your streaming services and your own videos in one place, built for the TV and a remote. This takes about five minutes; every step can be skipped and changed later in Settings.',
+    lede: 'Your streaming services, YouTube channels, videos, discs and games in one place, built for the TV and a remote. This takes about ten minutes; every step can be skipped and changed later in Settings.',
     body: () => h('div.setup-points',
       point('users', 'Profiles and parental controls', 'Rating limits and PINs for each person.'),
       point('compass', 'Catalog', 'Titles, artwork and where to watch them.'),
-      point('tv', 'Streaming services', 'Sign in once; Belvedere remembers.'),
-      point('folder', 'Your video files', 'Movies and shows from your drives.'),
-      point('remote', 'Remote', 'Check every button works.'))
+      point('tv', 'Streaming services', 'Sign in once; ads are covered in black while they play.'),
+      point('play', 'YouTube', 'The latest videos from channels you follow.'),
+      point('folder', 'Your videos and discs', 'Movies and shows from your drives, and a shelf for your DVDs and Blu-rays.'),
+      point('gamepad', 'Games', 'Your game systems and games, played with their emulators.'),
+      point('monitor', 'Screens', 'Which screen Belvedere uses, and blacking out the others.'),
+      point('remote', 'Remote or controller', 'Check every button works.'),
+      point('help', 'Help on every page', 'The ? button at the top explains the page you’re on.'))
   },
   {
     id: 'profiles', title: 'Who watches here?',
@@ -45,7 +50,7 @@ const STEPS = [
   },
   {
     id: 'pin', title: 'Protect the settings',
-    lede: 'A settings PIN stops anyone else from changing profiles, limits, services or folders, and lets you unlock a single title for a child. Recommended when kids use this TV.',
+    lede: 'A settings PIN stops anyone else from changing profiles, limits, services or folders. It also unlocks a single title for a child, and locks games you choose (a locked game’s page opens only with it). Recommended when kids use this TV.',
     body: async () => {
       const p = await api.parental.get();
       const status = h('span', p.hasAdminPin ? 'Settings PIN is set.' : 'No settings PIN yet.');
@@ -97,6 +102,29 @@ const STEPS = [
     }
   },
   {
+    id: 'ads', title: 'Ads and playback',
+    lede: 'While an ad plays on a streaming service, Belvedere mutes it and covers the screen in black with the time left, then brings the picture back. YouTube skips ads when it can. Change these later in Settings → Streaming.',
+    body: async () => {
+      const cover = await api.services.adCover().catch(() => ({ enabled: true, ytQuality: 'auto' }));
+      const qualities = [['auto', 'Automatic (up to 4K)'], ['hd1440', '1440p'], ['hd1080', '1080p']];
+      let quality = cover.ytQuality || 'auto';
+      const qChips = h('div.chip-set', { 'data-nav-group': '' });
+      const paintQ = () => qChips.replaceChildren(...qualities.map(([v, name]) => chip(name, quality === v, async () => {
+        try { await api.services.setYtQuality(v); quality = v; paintQ(); } catch { toast('Could not save that.', { error: true }); }
+      })));
+      paintQ();
+      return h('div.list',
+        row('Cover ads', 'Black screen and muted sound while an ad plays. Press any button to see the ad.', h('div.chip-set', { 'data-nav-group': '' },
+          chip('Cover ads automatically', cover.enabled !== false, async on => { try { await api.services.setAdCover(on); } catch { toast('Could not save that.', { error: true }); } }))),
+        row('YouTube quality', 'The highest quality YouTube plays at. If 4K videos turn black or stop, choose 1440p or 1080p.', qChips));
+    }
+  },
+  {
+    id: 'youtube', title: 'Follow YouTube channels',
+    lede: 'The YouTube tab shows the latest videos from the channels you add here, newest first. Paste a channel’s link; choose which channels kids profiles may see.',
+    body: embed(youtubeSection)
+  },
+  {
     id: 'library', title: 'Add your video folders',
     lede: 'Point Belvedere at the folders that hold your movies and shows, on this PC, an external drive or a network share. Name files like “Arrival (2016).mp4” or “Show Name S01E02.mkv”.',
     body: async () => {
@@ -111,6 +139,23 @@ const STEPS = [
       return h('div', list, h('div.btn-row', { style: { marginTop: 'var(--s-5)' } },
         btn('Add folder', { cls: 'accent', icon: icon('plus'), onClick: async () => { try { await api.library.addFolder(); toast('Scanning…'); await paint(); } catch { toast('Unlock settings to add folders.', { error: true }); } } })));
     }
+  },
+  {
+    id: 'shelf', title: 'Your disc shelf',
+    lede: 'Physical media keeps a list of the DVDs, Blu-rays and 4K discs you own, with artwork and where each is kept. A title you own on disc shows “On your shelf” on its page.',
+    body: () => h('div.setup-points',
+      point('disc', 'Add disc', 'On the Physical media tab, or Add to shelf on any title’s page.'),
+      point('search', 'Matched for you', 'Belvedere finds the title’s artwork and details.'))
+  },
+  {
+    id: 'games', title: 'Set up games',
+    lede: 'Each game system has a folder holding its emulator and its games. Belvedere starts the emulator full screen, and View + Menu on the controller opens the game menu to save, load or quit. Skip this step if you don’t play games here.',
+    body: embed(gamesSection)
+  },
+  {
+    id: 'display', title: 'Screens',
+    lede: 'Choose the screen Belvedere opens on and how large it looks. With more than one monitor, the others can go black while Belvedere is up.',
+    body: embed(displaySection)
   },
   {
     id: 'remote', title: 'Choose your controller',
@@ -149,11 +194,29 @@ const STEPS = [
     id: 'done', title: 'You’re all set',
     lede: 'Pick a profile to start. Everything here lives in Settings, and updates install only when you choose: Settings → Updates.',
     body: () => h('div.setup-points',
+      point('help', 'Help', 'The ? button on any page explains it.'),
       point('download', 'Updates', 'Check from Settings → Updates whenever you like.'),
       point('archive', 'Backup', 'Save your setup to a file from Settings → Backup.'),
       point('power', 'Power menu', 'The power icon at the top right minimizes, sleeps the PC or quits.'))
   }
 ];
+
+// A Settings section shown inside a step (it repaints in place).
+function embed(section) {
+  return async ctx => {
+    const box = h('div.setup-embed');
+    const paint = async () => {
+      if (ctx.sectionCleanup) { ctx.sectionCleanup(); ctx.sectionCleanup = null; }
+      box.replaceChildren();
+      try { ctx.sectionCleanup = (await section(box, paint)) || null; }
+      catch { box.replaceChildren(h('p', 'This needs the settings PIN; set it up later in Settings.')); }
+    };
+    await paint();
+    const prev = ctx.cleanup;
+    ctx.cleanup = () => { if (prev) prev(); if (ctx.sectionCleanup) { ctx.sectionCleanup(); ctx.sectionCleanup = null; } };
+    return box;
+  };
+}
 
 function point(ic, title, text) {
   return h('div.setup-point', icon(ic), h('div', h('strong', title), h('span', text)));

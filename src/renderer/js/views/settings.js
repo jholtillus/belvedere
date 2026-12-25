@@ -394,7 +394,7 @@ async function remoteSection(body, repaint) {
 }
 
 // ---------- Display ----------
-async function displaySection(body, repaint) {
+export async function displaySection(body, repaint) {
   const s = await api.settings.get();
   const set = async patch => { try { s.display = await api.settings.set('display', { ...s.display, ...patch }); document.documentElement.classList.toggle('reduce-motion', Boolean(s.display.reduceMotion)); } catch (e) { toast(errMsg(e), { error: true }); } };
   const startup = await api.app.getStartup().catch(() => false);
@@ -462,7 +462,7 @@ async function aboutSection(body) {
       listRow('Signed-in services', signedIn.length ? signedIn.join(', ') : 'None'),
       listRow('Library', `${state.library.items.length} files in ${state.library.folders.length} folders`),
       listRow('Data folder', info.dataDir || '', btn('Open logs', { cls: 'sm', icon: icon('folder'), onClick: () => api.app.openLogs() })))),
-    panel('Setup', null, h('div.list', listRow('Run the setup guide again', 'Walks through profiles, catalog, services, folders and remote.', btn('Start', { cls: 'sm', onClick: () => router.go('setup', {}, { root: true }) })))),
+    panel('Setup', null, h('div.list', listRow('Run the setup guide again', 'Walks through profiles, PIN, catalog, services, ads, YouTube, folders, games, screens and the remote.', btn('Start', { cls: 'sm', onClick: () => router.go('setup', {}, { root: true }) })))),
     panel('Credits', null, h('p', 'This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is provided by JustWatch.')));
 }
 
@@ -549,7 +549,7 @@ const YT_ERRORS = {
   YT_OFFLINE: 'YouTube couldn’t be reached. Check the connection and try again.'
 };
 const MODE_LABEL = { fill: 'Fill the screen (window, frame outside the screen)', borderless: 'Fill the screen (frameless window)', native: 'Emulator’s own full screen', flag: 'Emulator’s own full screen, from the start' };
-async function gamesSection(body, repaint) {
+export async function gamesSection(body, repaint) {
   const [st, systems] = await Promise.all([api.games.status().catch(() => ({ root: 'C:\\emulation' })), api.games.list({ refresh: true }).catch(() => [])]);
   const act = fn => async () => { try { await fn(); repaint(); } catch (e) { toast(errMsg(e), { error: true }); } };
   const keys = await api.games.igdb().catch(() => ({ clientId: '', hasSecret: false }));
@@ -564,7 +564,7 @@ async function gamesSection(body, repaint) {
   body.append(
     panel('Game information (IGDB)', 'Box art, descriptions, release years and genres come from IGDB, using a Twitch application’s Client ID and Client Secret (dev.twitch.tv → Your Console → Applications). They stay on this PC.',
       h('div.btn-row', { 'data-nav-group': '' }, idField, secretField, btn('Save and test', { cls: 'accent', icon: icon('check'), onClick: saveKeys })), keyResult),
-    panel('Games folder', 'One folder holds a folder per system: system_nes, system_snes, system_n64, system_gba and system_xbox, each with its emulator and its games (sub-folders too). Box art: an image with the game’s file name beside it, or in a covers folder. A system picture: icon.png in its folder.',
+    panel('Games folder', 'One folder holds a folder per system: system_nes, system_snes, system_n64, system_gba, system_gc and system_xbox, each with its emulator and its games (sub-folders too). Box art: an image with the game’s file name beside it, or in a covers folder. A system picture: icon.png in its folder.',
       h('div.list', listRow('Folder', st.root, h('div.btn-row', { 'data-nav-group': '' },
         btn('Change', { cls: 'sm', icon: icon('folder'), onClick: act(() => api.games.chooseRoot()) }),
         btn('Open', { cls: 'ghost sm', icon: icon('external'), onClick: () => api.games.openFolder().then(ok => ok || toast('That folder doesn’t exist yet.', { error: true })) }))))),
@@ -574,7 +574,7 @@ async function gamesSection(body, repaint) {
         h('div.chip-set', { 'data-nav-group': '' }, s.modes.map(m => chip(MODE_LABEL[m], s.mode === m, act(() => api.games.setMode(s.id, m))))))))));
 }
 
-async function youtubeSection(body, repaint) {
+export async function youtubeSection(body, repaint) {
   let channels = await api.youtube.channels().catch(() => []);
   const link = h('input.input', { placeholder: 'Channel link, e.g. https://www.youtube.com/@channelname', 'data-nav': '', spellcheck: false, style: { flex: 1 } });
   const result = h('p.setup-result');

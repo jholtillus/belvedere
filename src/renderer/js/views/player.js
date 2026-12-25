@@ -1,5 +1,6 @@
 // Built-in player for local files. Remote: Select = play/pause, Left/Right = seek
 // (when the scrubber or nothing is focused), Up/Down = show controls, Back = exit.
+import { helpButton } from '../components/help.js';
 import { h, btn, fmtTime } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
@@ -41,7 +42,7 @@ export async function render(el, { item, fromStart }) {
   const root = h('div.player', { 'data-nav-scope': '' },
     video, errorBox,
     h('div.player-chrome',
-      h('div.player-top', btn('', { cls: 'icon', icon: icon('back'), onClick: () => exit(), attrs: { 'aria-label': 'Back' } }), h('h3', title)),
+      h('div.player-top', btn('', { cls: 'icon', icon: icon('back'), onClick: () => exit(), attrs: { 'aria-label': 'Back' } }), h('h3', title), h('span', { style: { flex: 1 } }), helpButton()),
       h('div.player-bottom',
         scrubber,
         h('div.player-controls', { 'data-nav-group': '' },

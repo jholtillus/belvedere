@@ -409,7 +409,8 @@ const VIDEO_STATE = `(() => {
   return v ? (v.paused ? 'paused' : 'playing') : null;
 })()`;
 const VIDEO_NOW = `(() => { const v = window.__bvVideo; return v && v.isConnected ? (v.paused ? 'paused' : 'playing') : null; })()`;
-const VIDEO_TOGGLE = `(() => { const v = window.__bvVideo; if (!v || !v.isConnected) return false; if (v.paused) v.play().catch(() => {}); else v.pause(); return true; })()`;
+const VIDEO_TOGGLE = `(() => { const v = window.__bvVideo; if (!v || !v.isConnected) return false; document.documentElement.dataset.bvPress = String(Date.now()); // a press, for the YouTube watchdog
+  if (v.paused) v.play().catch(() => {}); else v.pause(); return true; })()`;
 async function playPause(wc) {
   if (wc.isDestroyed()) return null;
   const before = await wc.executeJavaScript(VIDEO_STATE, true).catch(() => null);

@@ -340,3 +340,16 @@
 .yt-later-slot { display: none; }
 .yt-channel-row .yt-avatar { width: 2.75rem; height: 2.75rem; }
 .genre-match { margin-bottom: var(--s-3); }
+
+/* Help ("?") */
+.help-float { display: none; position: fixed; top: var(--s-5); right: var(--s-5); z-index: 50; }
+.app.no-chrome .help-float { display: inline-flex; }
+.app:has(.player) .help-float { display: none; }
+.help-modal { max-width: 46rem; width: min(46rem, 92vw); max-height: 86vh; overflow: auto; }
+.help-head { display: flex; align-items: center; gap: var(--s-3); color: var(--accent); }
+.help-head h3 { margin: 0; color: var(--text-1, #fff); }
+.help-head svg { width: 1.6em; height: 1.6em; }
+.help-intro { font-size: var(--fs-md, 1.05rem); margin: var(--s-3) 0 var(--s-5); }
+.help-sections { display: grid; gap: var(--s-4); margin-bottom: var(--s-5); }
+.help-section strong { display: block; color: var(--accent); margin-bottom: 2px; }
+.help-section p { margin: 0; }

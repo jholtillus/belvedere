@@ -501,6 +501,8 @@ function ytInfo(v) {
 const ytStall = { time: -1, since: 0, nudged: 0, content: 0, adSince: 0, adEnded: 0, frameAt: 0, frameTime: -1, redrawn: 0, lastPress: 0 };
 const ytWatched = new WeakSet();
 window.addEventListener('keydown', () => { ytStall.lastPress = Date.now(); }, true);
+// Sound outputs appearing or going (the TV's HDMI sound dropping out), for the log.
+if (IS_YOUTUBE) try { navigator.mediaDevices.addEventListener('devicechange', () => ytLog('sound or video devices changed')); } catch { /* none */ }
 window.addEventListener('mousedown', () => { ytStall.lastPress = Date.now(); }, true);
 function ytFrames(v) {
   // A callback for each picture actually drawn.
@@ -530,7 +532,14 @@ function ytWatchdog() {
       ytWatched.add(v);
       ytFrames(v);
       v.addEventListener('error', () => ytLog(`video error ${v.error ? `${v.error.code} ${v.error.message || ''}` : ''} (${ytInfo(v)})`));
-      v.addEventListener('pause', () => { if (Date.now() - ytStall.lastPress > 3000 && !v.ended) ytLog(`paused, not by a press (${ytInfo(v)})${dialog ? `, dialog: ${dialog}` : ''}`); });
+      v.addEventListener('pause', () => {
+        const pressed = Math.max(ytStall.lastPress, Number(document.documentElement.dataset.bvPress) || 0);
+        if (Date.now() - pressed > 3000 && !v.ended && !player.classList.contains('ad-showing')) {
+          ytLog(`paused, not by a press (${ytInfo(v)})${ytDialogSeen ? `, dialog: ${ytDialogSeen}` : ''}`);
+          ytStall.unasked = { at: Date.now(), time: v.currentTime, tries: 0 };
+        }
+      });
+      v.addEventListener('play', () => { if (ytStall.unasked) { ytLog(`playing again (${ytInfo(v)})`); } ytStall.unasked = null; });
     }
     const now = Date.now();
     // An ad that never ends (the player stuck showing it): reopened where the video was.
@@ -543,6 +552,14 @@ function ytWatchdog() {
       ytStall.adEnded = 0;
       v.play().catch(e => ytLog(`could not play again: ${e.message}`));
       return;
+    }
+    // Paused with no press (the TV's picture and sound dropping out briefly, say):
+    // played again; if it won't play, opened again at the same point.
+    const un = ytStall.unasked;
+    if (un && v.paused && !v.ended) {
+      if (Math.max(ytStall.lastPress, Number(document.documentElement.dataset.bvPress) || 0) > un.at) { ytStall.unasked = null; return; } // paused on purpose since
+      if (now - un.at > 1500 && un.tries < 2) { un.tries++; v.play().catch(e => ytLog(`could not play again: ${e.message}`)); return; }
+      if (now - un.at > 9000) { ytStall.unasked = null; ytReload(un.time, 'paused by itself, would not play'); return; }
     }
     if (v.paused || v.ended || v.seeking) { ytStall.time = -1; return; }
     ytStall.content = v.currentTime;

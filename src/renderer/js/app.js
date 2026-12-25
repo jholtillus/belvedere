@@ -23,6 +23,7 @@ import * as setup from './views/setup.js';
 import * as youtube from './views/youtube.js';
 import * as games from './views/games.js';
 import * as game from './views/game.js';
+import { helpButton } from './components/help.js';
 import * as padmode from './core/padmode.js';
 
 const NAV = [['home', 'Home', 'home'], ['discover', 'Discover', 'compass'], ['library', 'Library', 'library'], ['physical', 'Physical media', 'disc'], ['youtube', 'YouTube', 'play'], ['games', 'Games', 'gamepad'], ['search', 'Search', 'search']];
@@ -65,7 +66,7 @@ function topbar() {
   return h('header.topbar',
     h('div.brand', brandMark(), 'Belvedere'),
     h('nav.nav', items),
-    h('div.topbar-end', offline, clock,
+    h('div.topbar-end', offline, clock, helpButton(),
       h('button.btn.icon.ghost', { 'data-nav': '', type: 'button', 'aria-label': 'Settings', 'data-route': 'settings', on: { click: () => router.go('settings', {}, { root: true }) } }, icon('settings')),
       h('button.btn.icon.ghost', { 'data-nav': '', type: 'button', 'aria-label': 'Power', on: { click: powerMenu } }, icon('power')),
       profileSlot));
@@ -87,7 +88,7 @@ async function start() {
   // Disc matching runs in the background; keep shelf labels current everywhere.
   if (api.physical.onChange) api.physical.onChange(() => refreshPhysical());
   const viewEl = h('main.view');
-  const app = h('div.app', topbar(), viewEl);
+  const app = h('div.app', topbar(), viewEl, helpButton('help-float'));
   document.body.replaceChildren(app);
   router.init(viewEl);
   for (const [name, view] of Object.entries({ profiles, home, discover, library, physical, youtube, games, game, services, search, details, player, settings, setup })) router.register(name, view);

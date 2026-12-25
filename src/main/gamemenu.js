@@ -19,14 +19,17 @@ const log = require('./logger');
 const notice = require('./notice');
 
 // Virtual-key codes
-const VK = { SHIFT: 0x10, PAUSE: 0x13, F2: 0x71, F5: 0x74, F7: 0x76 };
+const VK = { SHIFT: 0x10, PAUSE: 0x13, F2: 0x71, F5: 0x74, F7: 0x76, F10: 0x79 };
 const F = n => 0x6f + n; // F1 = 0x70
 const SAVES = {
   nes: { pause: [VK.PAUSE], save: n => [VK.SHIFT, F(n)], load: n => [F(n)] },
   snes: { pause: [VK.PAUSE], save: n => [VK.SHIFT, F(n)], load: n => [F(n)] },
   gba: { pause: [VK.PAUSE], save: n => [VK.SHIFT, F(n)], load: n => [F(n)] },
-  n64: { pause: [VK.F2], select: n => [0x30 + n], save: () => [VK.F5], load: () => [VK.F7] }
+  n64: { pause: [VK.F2], select: n => [0x30 + n], save: () => [VK.F5], load: () => [VK.F7] },
+  // Dolphin: F10 pauses; slots 1-8 (Shift+F1..F8 save, F1..F8 load).
+  gc: { pause: [VK.F10], save: n => [VK.SHIFT, F(n)], load: n => [F(n)], slots: 8 }
 };
+const slotsOf = sys => (SAVES[sys] && SAVES[sys].slots) || 9;
 
 // Buttons (XInput)
 const B = { UP: 0x1, DOWN: 0x2, LEFT: 0x4, RIGHT: 0x8, MENU: 0x10, VIEW: 0x20, LB: 0x100, RB: 0x200, A: 0x1000, B: 0x2000 };
@@ -95,7 +98,7 @@ function send(keys) {
 // ---------- The menu window ----------
 let menuWin = null;
 const ITEMS = ['resume', 'save', 'load', 'slot', 'quit'];
-const slotOf = sys => { const s = (store.get('gameSlots') || {})[sys]; return s >= 1 && s <= 9 ? s : 1; };
+const slotOf = sys => { const s = (store.get('gameSlots') || {})[sys]; return s >= 1 && s <= slotsOf(sys) ? s : 1; };
 const setSlot = (sys, n) => store.set('gameSlots', { ...(store.get('gameSlots') || {}), [sys]: n });
 
 const MENU_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -197,13 +200,13 @@ function onButtons(mask) {
     const saves = SAVES[session.sys];
     if (pressed & B.UP) m.index = (m.index + ITEMS.length - 1) % ITEMS.length;
     if (pressed & B.DOWN) m.index = (m.index + 1) % ITEMS.length;
-    if (item === 'slot' && saves && (pressed & (B.LEFT | B.RIGHT))) setSlot(session.sys, ((slotOf(session.sys) - 1 + (pressed & B.RIGHT ? 1 : 8)) % 9) + 1);
+    if (item === 'slot' && saves && (pressed & (B.LEFT | B.RIGHT))) { const max = slotsOf(session.sys); setSlot(session.sys, ((slotOf(session.sys) - 1 + (pressed & B.RIGHT ? 1 : max - 1)) % max) + 1); }
     if (pressed & B.B) { closeMenu('resume'); return; }
     if (pressed & B.A) {
       if (item === 'resume') closeMenu('resume');
       else if (item === 'quit') closeMenu('quit');
       else if ((item === 'save' || item === 'load') && saves) closeMenu(item);
-      else if (item === 'slot' && saves) setSlot(session.sys, (slotOf(session.sys) % 9) + 1);
+      else if (item === 'slot' && saves) setSlot(session.sys, (slotOf(session.sys) % slotsOf(session.sys)) + 1);
       if (!session || !session.menu) return;
     }
     paintMenu();

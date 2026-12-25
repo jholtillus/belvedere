@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('belvedere', {
     openFolder: () => call('games:openFolder'), onState: on('games:state'), onChanged: on('games:changed'),
     pads: watching => call('games:pads', watching), onPads: on('games:pads'),
     details: id => call('games:details', id), media: id => call('games:media', id), search: (id, text) => call('games:search', id, text), setMatch: (id, igdbId) => call('games:setMatch', id, igdbId),
+    setLock: (id, on, pin) => call('games:setLock', id, on, pin), unlockPlay: (id, pin) => call('games:unlockPlay', id, pin),
     igdb: () => call('games:igdb'), setIgdb: (id, secret) => call('games:setIgdb', id, secret)
   },
   setup: { status: () => call('setup:status'), complete: () => call('setup:complete') },

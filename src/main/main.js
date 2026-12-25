@@ -389,6 +389,10 @@ function registerIpc() {
   pads.init(payload => win && !win.isDestroyed() && win.webContents.send('games:pads', payload));
   handle('games:pads', on => pads.watch(Boolean(on)));
   handle('games:details', id => games.details(id));
+  // Locking a game, and starting a locked one, take the settings PIN on any profile.
+  const gamePin = pin => { if (!store.get('parental').adminPinHash) throw Object.assign(new Error('Set a settings PIN first (Settings → Profiles).'), { code: 'NO_PIN' }); checkAdminPin(String(pin || '')); };
+  handle('games:setLock', (id, on, pin) => { gamePin(pin); return games.setLock(id, Boolean(on)); });
+  handle('games:unlockPlay', (id, pin) => { gamePin(pin); games.allowOnce(id); return true; });
   handle('games:media', id => games.media(id));
   handle('games:search', (id, text) => games.searchFor(id, text));
   handle('games:setMatch', (id, igdbId) => { requireAdmin(); return games.setMatch(id, igdbId); });

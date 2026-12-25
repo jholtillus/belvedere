@@ -3,7 +3,7 @@
 import { h, btn, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
-import { toast } from '../core/ui.js';
+import { toast, pinPrompt } from '../core/ui.js';
 import { openSourceTitle, sourceButton } from '../components/source-title.js';
 import * as padmode from '../core/padmode.js';
 import * as router from '../core/router.js';
@@ -62,11 +62,48 @@ function rotateBackdrop(el, pics) {
   const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else if (!document.hidden) next(); }, 12000);
 }
 
-export async function startGame(system, gameId, label) {
+// A locked game: the settings PIN, then one start.
+export async function unlockToPlay(gameId, label) {
+  const pin = await pinPrompt({
+    title: 'Game locked',
+    message: `${label} is locked. Enter the settings PIN to play it.`,
+    verify: async v => { try { await api.games.unlockPlay(gameId, v); return true; } catch (e) { if (e.code === 'NO_PIN' || /settings PIN first/.test(e.message || '')) { toast(e.message, { error: true }); return true; } return false; } }
+  });
+  return Boolean(pin);
+}
+
+export async function startGame(system, gameId, label, locked = false) {
+  if (locked && !(await unlockToPlay(gameId, label))) return;
   try {
     await api.games.launch(system, gameId);
     toast(`Starting ${label}. Hold View + Menu on the controller for the game menu.`);
   } catch (e) { toast(e.message || 'The game couldn’t start.', { error: true }); }
+}
+
+// Lock or unlock the game with the settings PIN, from any profile. A locked game
+// asks for the PIN each time it starts, on every profile.
+function lockButton(g) {
+  const b = btn('', { cls: 'lg', icon: icon(g.locked ? 'unlock' : 'lock') });
+  const paint = () => {
+    b.replaceChildren(icon(g.locked ? 'unlock' : 'lock'), document.createTextNode(g.locked ? 'Unlock' : 'Lock'));
+    b.setAttribute('aria-label', g.locked ? `Unlock ${g.title}` : `Lock ${g.title}`);
+    document.querySelector('.game-lock-tag')?.classList.toggle('hidden', !g.locked);
+  };
+  b.addEventListener('click', async () => {
+    const on = !g.locked;
+    let missing = null;
+    const pin = await pinPrompt({
+      title: on ? 'Lock game' : 'Unlock game',
+      message: on ? `Enter the settings PIN to lock ${g.title} on every profile.` : `Enter the settings PIN to unlock ${g.title}.`,
+      verify: async v => { try { g.locked = await api.games.setLock(g.id, on, v); return true; } catch (e) { if (/settings PIN first/.test(e.message || '')) { missing = e.message; return true; } return false; } }
+    });
+    if (missing) { toast(missing, { error: true }); return; }
+    if (!pin) return;
+    paint();
+    toast(g.locked ? `${g.title} is locked on every profile.` : `${g.title} is unlocked.`);
+  });
+  paint();
+  return b;
 }
 
 export async function render(el, { id }) {
@@ -94,13 +131,14 @@ export async function render(el, { id }) {
     h('div.details-body',
       h('div.card-art.game-art.game-poster', art),
       h('div.details-info',
-        h('span.hero-kicker', g.systemName),
+        h('span.hero-kicker', g.systemName, h('span.game-lock-tag', { class: g.locked ? '' : 'hidden' }, icon('lock'), 'Locked')),
         h('h1', g.title),
         h('div.meta-line', meta.flatMap((m, i) => i ? [h('span.sep'), h('span', String(m))] : [h('span', String(m))])),
         g.genres.length ? h('div.genre-line', g.genres.join(' · ')) : null,
         g.summary ? h('p.overview', g.summary) : !g.hasKeys ? h('p.overview', 'Add your Twitch keys in Settings → Games for box art and a description.') : null,
         h('div.btn-row', { 'data-nav-group': '' },
-          btn('Play', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => (padmode.needsController() ? toast('Connect a game controller and press any button on it to play.', { error: true }) : startGame(g.system, g.id, g.title)) })),
+          btn('Play', { cls: 'primary lg', icon: icon('play'), attrs: { 'data-nav-autofocus': '' }, onClick: () => (padmode.needsController() ? toast('Connect a game controller and press any button on it to play.', { error: true }) : startGame(g.system, g.id, g.title, g.locked)) }),
+          lockButton(g)),
         h('div.btn-row.source-row', { 'data-nav-group': '' }, sourceButton(change)),
         h('p.game-file', `${g.emulator} · ${g.file}`))),
     h('div.game-media-slot')));

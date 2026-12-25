@@ -324,3 +324,11 @@ html.reduce-motion .game-bg { transition: none; }
 .pad-battery.is-warn .pad-battery-cells > span.on { background: #e3b341; }
 .pad-battery.is-bad .pad-battery-cells > span.on { background: #f85149; }
 .pad-battery.is-bad .pad-battery-label { color: #f85149; }
+
+/* Locked games */
+.game-lock-badge { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgba(11, 15, 21, .82); color: var(--accent, #d9b77a); box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.game-lock-badge svg { width: 18px; height: 18px; }
+.game-art { position: relative; }
+.game-lock-tag { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; padding: 2px 10px; border-radius: 999px; background: rgba(217, 183, 122, .16); color: var(--accent, #d9b77a); font-size: .85em; letter-spacing: .08em; vertical-align: middle; }
+.game-lock-tag svg { width: 14px; height: 14px; }
+.game-lock-tag.hidden { display: none; }

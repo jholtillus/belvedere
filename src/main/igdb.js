@@ -6,7 +6,7 @@
 const store = require('./store');
 const log = require('./logger');
 
-const PLATFORMS = { nes: 18, snes: 19, n64: 4, gba: 24, xbox: 11 }; // IGDB platform ids
+const PLATFORMS = { nes: 18, snes: 19, n64: 4, gba: 24, xbox: 11, gc: 21 }; // IGDB platform ids
 const IMAGE = id => (id ? `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/${id}.jpg` : null);
 const SHOT = id => (id ? `https://images.igdb.com/igdb/image/upload/t_1080p/${id}.jpg` : null);
 const FIELDS = 'name,first_release_date,summary,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,total_rating,involved_companies.company.name,involved_companies.developer,platforms';

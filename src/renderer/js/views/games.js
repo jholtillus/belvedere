@@ -28,7 +28,8 @@ function gameCard(system, g) {
     img.addEventListener('error', () => img.replaceWith(placeholder(system, g)), { once: true });
     art.append(img);
   } else art.append(placeholder(system, g));
-  return h('button.card.card-game', { 'data-nav': '', type: 'button', 'aria-label': `${g.title}, ${system.name}`, on: { click: () => router.go('game', { id: g.id }) } },
+  if (g.locked) art.append(h('span.game-lock-badge', { title: 'Locked' }, icon('lock')));
+  return h('button.card.card-game', { 'data-nav': '', type: 'button', 'aria-label': `${g.title}, ${system.name}${g.locked ? ', locked' : ''}`, on: { click: () => router.go('game', { id: g.id }) } },
     art, h('div.card-meta', h('div.card-title', { title: g.title }, g.title), h('div.card-sub', h('span.dot', { style: { background: system.color } }), h('span', [g.year, system.name].filter(Boolean).join(' · ')))));
 }
 const placeholder = (system, g) => h('div.game-placeholder', { style: { background: `linear-gradient(160deg, hsl(${hue(g.title)} 30% 26%), ${system.color} 140%)` } }, h('span', g.title));

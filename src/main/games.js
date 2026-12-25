@@ -53,6 +53,20 @@ const SYSTEMS = [
     // (as by hand) so that its picture exactly covers Belvedere's screen, with its
     // frame just outside it and its menu bar hidden.
     args: (rom, mode) => [...(mode === 'flag' ? ['-full-screen'] : []), ...(rom ? ['-dvd_path', rom] : [])], modes: ['fill', 'flag', 'borderless', 'native'], fullscreen: 'fill', hotkey: 'ctrl+alt+f', bare: true
+  },
+  {
+    id: 'gc', name: 'GameCube', full: 'Nintendo GameCube', folder: 'system_gc', color: '#4B3F9E',
+    emulator: 'Dolphin', exe: [path.join('Dolphin-x64', 'Dolphin.exe'), 'Dolphin.exe'], ext: ['.iso', '.gcm', '.rvz', '.gcz', '.ciso', '.wia', '.wbfs'],
+    // Dolphin: -b opens only the game's window (no main window; Dolphin closes
+    // when the game stops), -e the game. -C settings apply to this run only, not
+    // saved: no "stop?" question, the game in its own window, not paused when
+    // another window has the keyboard, no mouse pointer, and its own full screen
+    // borderless (so Belvedere's game menu can show over it).
+    args: (rom, mode) => (rom ? ['-b',
+      ...['Dolphin.Interface.ConfirmStop=False', 'Dolphin.Display.RenderToMain=False', `Dolphin.Display.Fullscreen=${mode === 'flag' ? 'True' : 'False'}`,
+        'Dolphin.Interface.PauseOnFocusLost=False', 'Dolphin.Interface.CursorVisibility=0', 'Graphics.Settings.BorderlessFullscreen=True'].flatMap(c => ['-C', c]),
+      '-e', rom] : []),
+    modes: ['borderless', 'native', 'flag'], fullscreen: 'borderless', hotkey: 'alt+enter', bare: true
   }
 ];
 
@@ -135,6 +149,20 @@ async function scan() {
 // or { none: true } when IGDB had nothing. A match chosen by hand (user) is never replaced.
 const metaAll = () => store.get('gameMeta') || {};
 const metaOf = id => metaAll()[id] || null;
+// ---------- Locked games ----------
+// A locked game asks for the settings PIN each time it starts, on every profile.
+// Locking and unlocking also take the PIN (main.js checks it), on any profile.
+const locks = () => store.get('gameLocks') || {};
+const isLocked = id => Boolean(locks()[id]);
+function setLock(id, on) {
+  if (!cache || !cache.games.get(id)) throw new Error('NO_GAME');
+  store.update('gameLocks', all => { const next = { ...(all || {}) }; if (on) next[id] = true; else delete next[id]; return next; });
+  for (const sys of cache.systems) for (const v of sys.games) if (v.id === id) v.locked = isLocked(id); // the list shows it without a rescan
+  return isLocked(id);
+}
+const openOnce = new Map(); // game id -> until when one start is allowed (after the PIN)
+const allowOnce = id => openOnce.set(id, Date.now() + 2 * 60 * 1000);
+
 function view(g) {
   const m = metaOf(g.id);
   const info = m && !m.none ? m : null;
@@ -142,7 +170,7 @@ function view(g) {
     id: g.id, system: g.system, file: g.file, fileTitle: g.title,
     title: info ? info.name : g.title,
     cover: g.cover ? `media://game/${g.id}` : info ? info.cover : null,
-    year: info ? info.year : null, matched: Boolean(info), userMatch: Boolean(info && info.user)
+    year: info ? info.year : null, matched: Boolean(info), userMatch: Boolean(info && info.user), locked: isLocked(g.id)
   };
 }
 function saveMeta(id, meta) { store.update('gameMeta', all => ({ ...(all || {}), [id]: meta })); }
@@ -531,6 +559,10 @@ async function launch(systemId, gameId) {
   const game = gameId ? cache.games.get(gameId) : null;
   if (gameId && !game) throw Object.assign(new Error('That game is no longer in the folder. Refresh the Games tab.'), { code: 'NO_GAME' });
   if (!game && !sys.bare) throw Object.assign(new Error(`${sys.emulator} needs a game to start.`), { code: 'NEEDS_GAME' });
+  if (game && isLocked(game.id)) {
+    if ((openOnce.get(game.id) || 0) < Date.now()) throw Object.assign(new Error('This game is locked. Enter the settings PIN to play it.'), { code: 'GAME_LOCKED' });
+    openOnce.delete(game.id); // one start per PIN entry
+  }
   const mode = modeFor(sys);
   const args = game ? sys.args(game.path, mode) : [];
   try { prepare(sys, info.exe, mode); } catch { /* the emulator starts all the same */ }
@@ -580,4 +612,4 @@ function setMode(systemId, mode) {
 function init(getter, send) { getWin = getter; notify = send; }
 const status = () => ({ root: settings().root, running: running ? { system: running.system, title: running.title } : null });
 
-module.exports = { SYSTEMS, init, list, scan, launch, quit, setRoot, setMode, status, fileFor, titleOf, details, media, searchFor, setMatch, rematch, matchAll };
+module.exports = { SYSTEMS, init, list, scan, launch, setLock, allowOnce, isLocked, quit, setRoot, setMode, status, fileFor, titleOf, details, media, searchFor, setMatch, rematch, matchAll };

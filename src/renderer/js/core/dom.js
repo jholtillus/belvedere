@@ -30,7 +30,6 @@ export function add(el, ...children) { append(el, children); return el; }
 export function set(el, ...children) { clear(el); append(el, children); return el; }
 
 export function clear(el) { while (el.firstChild) el.firstChild.remove(); return el; }
-export function mount(el, ...children) { clear(el); append(el, children); return el; }
 
 // A focusable button with consistent remote navigation hooks.
 export function btn(label, { cls = '', icon, onClick, attrs = {} } = {}) {

@@ -24,10 +24,10 @@ const DEFAULTS = {
   physical: { seeded: false, items: [] }, // DVDs, Blu-rays and 4K discs (see physical.js)
   hidden: {},                    // { [profileId]: [item, …] } titles hidden from the home page
   youtube: { channels: [] },     // trusted YouTube channels (see youtube.js)
-  youtubeLater: {},
-  games: { root: 'C:\\emulation', modes: {}, igdb: { clientId: '', clientSecret: '' } },
-  gameMeta: {},
-  titleFixes: {},                // { 'movie:123': { type, tmdbId } } a streaming title matched by hand                  // { [game id]: IGDB match } (see games.js) // emulators and games (see games.js)              // { [profileId]: [video, …] } YouTube's own Watch later list
+  youtubeLater: {},              // { [profileId]: [video, …] } the YouTube tab's Watch later list
+  games: { root: 'C:\\emulation', modes: {}, igdb: { clientId: '', clientSecret: '' } }, // emulators and games (see games.js)
+  gameMeta: {},                  // { [game id]: IGDB match } (see games.js)
+  titleFixes: {},                // { 'movie:123': { type, tmdbId } } a streaming title matched by hand
   homeBoot: 0,                   // counts launches; picks which genres the home page shows
   catalog: { tmdbApiKey: '', region: 'US', language: 'en-US' },
   remote: {
@@ -47,11 +47,12 @@ const DEFAULTS = {
     device: null                 // 'remote' (Bluetooth remote) or 'xbox' (Xbox controller); chosen in setup
   },
   // Per-service ad reduction; on by default for the ad-supported services.
-  streaming: { adReduction: { tubi: true, pluto: true, youtube: false }, adCover: true, adMusic: true, adMusicLevel: 1, autoPlayMovies: true },
+  streaming: { adReduction: { tubi: true, pluto: true }, adCover: true, adMusic: true, adMusicLevel: 1, autoPlayMovies: true },
   // Region connection (WireGuard config, e.g. a Surfshark server) and the services routed through it.
   tunnel: { mode: 'app', country: 'IT', configured: false, name: 'Italy', endpoint: null, services: [] },
-  display: { startFullscreen: true, reduceMotion: false, monitor: null, uiScale: 'auto', coverOthers: true, coverAfter: 60, coverDim: false }, // cover*: other screens black while Belvedere is up (screencover.js)
-  screenBrightness: {}, // uiScale: interface size; monitor: the chosen screen (see displays.js)
+  // uiScale: interface size; monitor: the chosen screen (displays.js); cover*: other screens black while Belvedere is up (screencover.js)
+  display: { startFullscreen: true, reduceMotion: false, monitor: null, uiScale: 'auto', coverOthers: true, coverAfter: 60, coverDim: false },
+  screenBrightness: {},          // monitors' brightness to put back (screencover.js)
   updates: { channel: 'latest', lastChecked: null }
 };
 
@@ -84,16 +85,16 @@ function writeNow() {
   writeTimer = null;
   if (!state || !file) return;
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(state));
   fs.renameSync(tmp, file);
 }
 
+// Written a second after the last change (several changes, one write).
 function save() {
-  clearTimeout(writeTimer);
-  writeTimer = setTimeout(writeNow, 150);
+  if (!writeTimer) writeTimer = setTimeout(writeNow, 1000);
 }
 
-// Called before quit so a change made in the last 150 ms is not lost.
+// Called before quit so a change made in the last second is not lost.
 function flush() { if (writeTimer) writeNow(); }
 
 // Backup / restore: the whole store except PIN hashes stays portable.

@@ -59,7 +59,7 @@ function rotateBackdrop(el, pics) {
     im.src = pic.full;
   };
   next();
-  const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else if (!document.hidden) next(); }, 12000);
+  const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else if (!document.hidden && document.hasFocus()) next(); }, 12000);
 }
 
 // A locked game: the settings PIN opens its page (and lets it play) for a while.

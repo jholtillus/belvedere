@@ -56,7 +56,7 @@ function hero(slides) {
   };
   const timer = setInterval(() => {
     if (!el.isConnected) { clearInterval(timer); return; }
-    if (body.contains(document.activeElement) || document.hidden) return; // holding still while chosen
+    if (body.contains(document.activeElement) || document.hidden || !document.hasFocus()) return; // holding still while chosen, or behind a service or game
     show(i + 1);
   }, HERO_MS);
   return el;

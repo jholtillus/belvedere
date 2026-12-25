@@ -44,7 +44,8 @@ function show(title, text, ms = 5000, kind = 'battery') {
     win.showInactive(); win.setAlwaysOnTop(true, 'screen-saver'); win.moveTop();
   }).catch(() => {});
   clearTimeout(timer);
-  timer = setTimeout(() => { if (win && !win.isDestroyed()) win.hide(); }, ms);
+  // Gone once it has been shown (notices are rare): made again for the next one.
+  timer = setTimeout(destroy, ms);
 }
 
 function init(getter) { getWin = getter; }

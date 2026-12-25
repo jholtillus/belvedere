@@ -8,7 +8,7 @@
 //  - Mute: mutes every page Belvedere has open (and any opened while muted).
 const { app, BrowserWindow, screen, webContents } = require('electron');
 
-let cover = null;     // the black window, made once and reused so it shows instantly
+let cover = null;     // the black window, made on the first press and reused
 let blackout = false;
 let muted = false;
 let notify = () => {};
@@ -42,8 +42,8 @@ function makeCover() {
 // keeps an invisible border), and the picture showed through it.
 const overscan = b => ({ x: b.x - 12, y: b.y - 12, width: b.width + 24, height: b.height + 24 });
 
-// Call once the app is ready so the first press is instant.
-function prepare() { if (!cover) makeCover(); }
+// Made on the first press: the window shows black at once (its page only hides
+// the mouse pointer), so nothing is gained by keeping one from the start.
 
 function setBlackout(on, win) {
   on = Boolean(on);
@@ -100,4 +100,4 @@ function handle(action, win) {
   return false;
 }
 
-module.exports = { overscan, setLearning: on => { learning = Boolean(on); }, isLearning: () => learning, init, prepare, setBlackout, setMuted, handle, state, isBlackout: () => blackout, isMuted: () => muted, badge };
+module.exports = { overscan, setLearning: on => { learning = Boolean(on); }, isLearning: () => learning, init, setBlackout, setMuted, handle, state, isBlackout: () => blackout, isMuted: () => muted, badge };

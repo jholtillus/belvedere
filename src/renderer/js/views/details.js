@@ -70,7 +70,7 @@ function endsAt(minutes) {
     el.textContent = `Ends ${end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   };
   paint();
-  const timer = setInterval(() => { if (!el.isConnected && el.dataset.shown) clearInterval(timer); else { if (el.isConnected) el.dataset.shown = '1'; paint(); } }, 15000);
+  const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else paint(); }, 15000); // on the page by then
   return el;
 }
 

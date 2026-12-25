@@ -6,10 +6,8 @@
 // being used with the keyboard elsewhere. With "Also turn down the monitor", the
 // monitor's own brightness is set to 0 while it is covered (DDC/CI, if the monitor
 // allows it) and put back when the cover lifts.
-const { BrowserWindow, screen, powerMonitor, app } = require('electron');
-const { spawn } = require('child_process');
-const fs = require('fs');
-const path = require('path');
+const { BaseWindow, BrowserWindow, screen, powerMonitor, app } = require('electron');
+const helper = require('./winhelper');
 const store = require('./store');
 const log = require('./logger');
 
@@ -44,14 +42,13 @@ function place(w, d) { const b = over(d), c = w.getBounds(); if (c.x === b.x && 
 function coverFor(display) {
   let w = covers.get(display.id);
   if (w && !w.isDestroyed()) return w;
-  w = new BrowserWindow({
+  // A plain black window: no web page, so no page process behind it.
+  w = new BaseWindow({
     ...over(display), show: false, frame: false, enableLargerThanScreen: true, resizable: false, movable: false, minimizable: false, maximizable: false,
-    fullscreenable: false, skipTaskbar: true, focusable: false, hasShadow: false, backgroundColor: '#000000',
-    title: 'Belvedere screen cover', webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+    fullscreenable: false, skipTaskbar: true, focusable: false, hasShadow: false, backgroundColor: '#000000', title: 'Belvedere screen cover'
   });
   w.setAlwaysOnTop(true, 'screen-saver');
   w.setVisibleOnAllWorkspaces(true);
-  w.loadURL('data:text/html,<html style="background:%23000;cursor:none"></html>');
   w.on('closed', () => { if (covers.get(display.id) === w) covers.delete(display.id); });
   covers.set(display.id, w);
   return w;
@@ -83,7 +80,7 @@ function tick() {
   const moved = lastCursor && (Math.abs(c.x - lastCursor.x) > 2 || Math.abs(c.y - lastCursor.y) > 2);
   lastCursor = c;
   if (moved) { lastMove = now; hide(); return; }
-  if (shown) { show(); return; } // keeps up with screens that change
+  if (shown) return; // screens that change are followed by their events (init)
   const still = (now - lastMove) / 1000 >= p.coverAfter;
   // Typing in another program (with the mouse still) keeps it lifted; Belvedere's
   // own remote presses and games don't.
@@ -101,70 +98,20 @@ function belvedereShown() {
 }
 
 // ---------- Monitor brightness (DDC/CI) ----------
-const DDC_PS1 = String.raw`
-$ErrorActionPreference = 'SilentlyContinue'
-Add-Type -TypeDefinition @"
-using System; using System.Runtime.InteropServices; using System.Collections.Generic;
-public static class BelvedereDdc {
-  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
-  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct PHYS { public IntPtr h; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string d; }
-  [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT p, uint f);
-  [DllImport("dxva2.dll")] static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr m, out uint n);
-  [DllImport("dxva2.dll")] static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr m, uint n, [Out] PHYS[] a);
-  [DllImport("dxva2.dll")] static extern bool DestroyPhysicalMonitors(uint n, PHYS[] a);
-  [DllImport("dxva2.dll")] static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr h, byte code, IntPtr type, out uint cur, out uint max);
-  [DllImport("dxva2.dll")] static extern bool SetVCPFeature(IntPtr h, byte code, uint v);
-  static PHYS[] At(int x, int y) {
-    POINT p; p.X = x; p.Y = y; IntPtr m = MonitorFromPoint(p, 0);
-    uint n; if (m == IntPtr.Zero || !GetNumberOfPhysicalMonitorsFromHMONITOR(m, out n) || n == 0) return new PHYS[0];
-    PHYS[] a = new PHYS[n]; if (!GetPhysicalMonitorsFromHMONITOR(m, n, a)) return new PHYS[0]; return a;
-  }
-  // Brightness (VCP 0x10) of the monitor at a point; -1 if it can't be read.
-  public static int Get(int x, int y) {
-    PHYS[] a = At(x, y); int r = -1;
-    foreach (PHYS p in a) { uint c, m; if (GetVCPFeatureAndVCPFeatureReply(p.h, 0x10, IntPtr.Zero, out c, out m)) { r = (int)c; break; } }
-    if (a.Length > 0) DestroyPhysicalMonitors((uint)a.Length, a); return r;
-  }
-  public static void Set(int x, int y, int v) {
-    PHYS[] a = At(x, y);
-    foreach (PHYS p in a) SetVCPFeature(p.h, 0x10, (uint)v);
-    if (a.Length > 0) DestroyPhysicalMonitors((uint)a.Length, a);
-  }
-}
-"@
-# Commands on standard input: "get x y" (answers "x y value"), "set x y value".
-while ($true) {
-  $line = [Console]::In.ReadLine()
-  if ($line -eq $null) { break }
-  $p = $line.Trim().Split(' ')
-  if ($p[0] -eq 'get') { [Console]::Out.WriteLine("$($p[1]) $($p[2]) $([BelvedereDdc]::Get([int]$p[1], [int]$p[2]))"); [Console]::Out.Flush() }
-  elseif ($p[0] -eq 'set') { [BelvedereDdc]::Set([int]$p[1], [int]$p[2], [int]$p[3]) }
-}
-`;
-let ddc = null;
+// Read and set by Belvedere's Windows helper (winhelper.js).
 const waiting = new Map(); // "x y" → resolve
-function helper() {
-  if (process.platform !== 'win32') return null;
-  if (ddc) return ddc;
-  const script = path.join(app.getPath('userData'), 'screen-brightness.ps1');
-  try { fs.writeFileSync(script, DDC_PS1); } catch { return null; }
-  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-  let buf = '';
-  p.stdout.on('data', d => {
-    buf += d; let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const [x, y, v] = buf.slice(0, i).trim().split(' '); buf = buf.slice(i + 1);
-      const fn = waiting.get(`${x} ${y}`); if (fn) { waiting.delete(`${x} ${y}`); fn(Number(v)); }
-    }
-  });
-  p.once('exit', () => { if (ddc === p) ddc = null; });
-  p.once('error', () => { if (ddc === p) ddc = null; });
-  ddc = p;
-  return p;
-}
-const send = line => { const p = helper(); if (p && p.stdin.writable) p.stdin.write(`${line}\n`); return Boolean(p); };
+let listening = false;
+const send = line => helper.send(line);
 const get = (x, y) => new Promise(resolve => {
-  if (!send(`get ${x} ${y}`)) return resolve(-1);
+  if (!listening) {
+    listening = true;
+    helper.onLine(line => {
+      const m = /^DDC (-?\d+) (-?\d+) (-?\d+)/.exec(line);
+      const fn = m && waiting.get(`${m[1]} ${m[2]}`);
+      if (fn) { waiting.delete(`${m[1]} ${m[2]}`); fn(Number(m[3])); }
+    });
+  }
+  if (!send(`DDC GET ${x} ${y}`)) return resolve(-1);
   waiting.set(`${x} ${y}`, resolve);
   setTimeout(() => { if (waiting.has(`${x} ${y}`)) { waiting.delete(`${x} ${y}`); resolve(-1); } }, 4000);
 });
@@ -181,12 +128,12 @@ async function dim(list) {
       if (v < 0) { log.warn('screen cover: this monitor does not take brightness from the PC (DDC/CI)'); continue; }
       store.set('screenBrightness', { ...saved(), [key]: v });
     }
-    if (shown) send(`set ${x} ${y} 0`);
+    if (shown) send(`DDC SET ${x} ${y} 0`);
   }
 }
 function restore() {
   const s = saved();
-  for (const [key, v] of Object.entries(s)) { const [x, y] = key.split(','); send(`set ${x} ${y} ${v}`); }
+  for (const [key, v] of Object.entries(s)) { const [x, y] = key.split(','); send(`DDC SET ${x} ${y} ${v}`); }
   if (Object.keys(s).length) store.set('screenBrightness', {});
 }
 
@@ -201,14 +148,16 @@ function init(getter, gameRunning) {
     win.__coverWatched = true;
     win.on('show', onShow); win.on('restore', onShow);
     win.on('minimize', hide); win.on('hide', hide);
+    win.on('moved', () => { if (shown) show(); }); // onto another screen
     win.once('ready-to-show', onShow);
     win.webContents.once('did-finish-load', onShow);
     win.once('closed', () => { hide(); for (const w of covers.values()) if (!w.isDestroyed()) w.destroy(); });
   };
   timer = setInterval(() => { watchWin(); try { tick(); } catch (e) { log.warn(`screen cover: ${e.message}`); } }, 300);
-  screen.on('display-removed', () => { for (const [id, w] of covers) if (!screen.getAllDisplays().some(d => d.id === id) && !w.isDestroyed()) w.destroy(); });
+  screen.on('display-removed', () => { for (const [id, w] of covers) if (!screen.getAllDisplays().some(d => d.id === id) && !w.isDestroyed()) w.destroy(); if (shown) show(); });
+  for (const ev of ['display-added', 'display-metrics-changed']) screen.on(ev, () => { if (shown) setTimeout(show, 500); });
   powerMonitor.on('lock-screen', hide);
-  app.on('before-quit', () => { clearInterval(timer); hide(); for (const w of covers.values()) if (!w.isDestroyed()) w.destroy(); if (ddc) setTimeout(() => { try { ddc.kill(); } catch { /* gone */ } }, 500); });
+  app.on('before-quit', () => { clearInterval(timer); hide(); for (const w of covers.values()) if (!w.isDestroyed()) w.destroy(); });
 }
 
 // Settings changed: apply at once.

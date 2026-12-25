@@ -28,15 +28,6 @@ let widevine = 'unknown'; // ready | unavailable | missing (not the castlabs bui
   const off = app.commandLine.getSwitchValue('disable-features');
   app.commandLine.appendSwitch('disable-features', [off, 'CalculateNativeWinOcclusion'].filter(Boolean).join(','));
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-  // Video is drawn through Chromium's own compositor, not handed to a Windows
-  // hardware overlay: on some graphics drivers the overlay stops updating (a
-  // black or frozen picture while the sound and time go on) when another window,
-  // such as the ad cover, passes over it.
-  app.commandLine.appendSwitch('disable-direct-composition-video-overlays');
-  // Videos are never paused or their picture dropped for being out of sight.
-  app.commandLine.appendSwitch('disable-background-media-suspend');
-  app.commandLine.appendSwitch('disable-renderer-backgrounding');
-  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 }
 
 // One Belvedere at a time: a second launch (e.g. a desktop shortcut pressed twice) focuses the first.
@@ -109,8 +100,9 @@ function createWindow() {
   // Graphics and video crashes are written to the log (a frozen or black video).
   if (!app.__belvedereCrashLog) {
     app.__belvedereCrashLog = true;
-    // The graphics card and how video is decoded, for the log.
-    app.getGPUInfo('complete').catch(() => app.getGPUInfo('basic')).then(g => {
+    // The graphics card and how video is decoded, for the log. ('basic': the
+    // complete report starts a separate process to collect it.)
+    app.getGPUInfo('basic').then(g => {
       const dev = (g.gpuDevice || []).find(d => d.active) || (g.gpuDevice || [])[0] || {};
       const st = app.getGPUFeatureStatus();
       log.info(`Graphics: ${dev.deviceString || `${(dev.vendorId || 0).toString(16)}:${(dev.deviceId || 0).toString(16)}`} driver ${dev.driverVersion || '?'}; video decode ${st.video_decode}, compositing ${st.gpu_compositing}`);
@@ -528,19 +520,17 @@ app.whenReady().then(async () => {
   services.setKeyHandler(remoteAction);
   services.registerPadBridge();
   services.initAds();
-  quick.prepare();
   physical.init(catalog, () => win && !win.isDestroyed() && win.webContents.send('physical:changed', physical.status()));
   registerIpc();
   updater.init((ch, payload) => win && win.webContents.send(ch, payload));
   createWindow();
   updater.watch();
-  // Load ad-reduction filters in the background so services open without waiting.
-  if (Object.values(store.get('streaming').adReduction).some(Boolean)) require('./adblock').warmUp();
 });
 
 // Media keys reach the focused window as ordinary key events, so no system-wide capture is needed
 // (a global shortcut would steal Play/Pause from other apps such as Spotify).
 app.on('before-quit', () => { store.flush(); services.flushAll(); tunnel.stop(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); if (watchAwakeId !== null) powerSaveBlocker.stop(watchAwakeId); });
+app.on('will-quit', () => store.flush()); // what the other quit handlers changed
 
 // The display kept awake (no screen saver, no display sleep) while a streaming
 // service is open or a game runs. Windows doesn't count the controller, or the

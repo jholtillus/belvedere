@@ -128,18 +128,23 @@ function quitCombo(pads, t) {
   if (comboSince === null) comboSince = t;
   else if (t - comboSince > 1000 && comboSince !== -1) { comboSince = -1; api.games.quit().catch(() => {}); }
 }
-// Animation frames stop while the window is covered (the black screen), so poll
-// on a timer then: the controller must still be able to lift it.
-const nextPoll = () => document.hidden ? setTimeout(() => poll(performance.now()), 16) : requestAnimationFrame(poll);
-
+// How often: every frame while the controller is in use; 30 times a second once
+// it has been still for two seconds; 4 times a second while another window (a
+// streaming service, a game) has it. Animation frames stop while the window is
+// covered (the black screen), so a timer is used then: the controller must
+// still be able to lift it.
+let lastInput = 0;
+const later = ms => setTimeout(() => poll(performance.now()), ms);
 // The loop never stops: a controller can vanish from this window for a moment
 // (while a streaming window is in front, or a Bluetooth hiccup) without a new
 // "connected" event when it returns. With no controller it checks twice a second.
 function poll(t) {
   try { readPads(t); } catch (err) { console.error(err); } // one bad press must not end the loop
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
-  if (!pads.length) { held.clear(); setTimeout(() => poll(performance.now()), 500); return; }
-  nextPoll();
+  if (!pads.length) { held.clear(); later(500); return; }
+  if (!document.hasFocus()) later(250);
+  else if (t - lastInput > 2000 || document.hidden) later(33);
+  else requestAnimationFrame(poll);
 }
 
 function readPads(t) {
@@ -164,6 +169,7 @@ function readPads(t) {
     }
     return;
   }
+  if (pads.some(p => p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > 0.3))) lastInput = t;
   for (const pad of pads) {
     const active = new Set();
     let learned = false;
@@ -197,6 +203,6 @@ function fire(action) {
   dispatch(action, 'gamepad');
 }
 
-const startPolling = () => { if (!polling) { polling = true; requestAnimationFrame(poll); } };
+const startPolling = () => { if (!polling) { polling = true; poll(performance.now()); } };
 window.addEventListener('gamepadconnected', startPolling);
 startPolling();

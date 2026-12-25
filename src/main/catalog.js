@@ -29,6 +29,13 @@ async function tmdb(pathname, params = {}) {
   if (!res.ok) throw new Error(`TMDB ${res.status}`);
   const data = await res.json();
   cache.set(key, { at: Date.now(), data });
+  // Belvedere runs for days: answers older than ten minutes go, and the oldest
+  // beyond 400.
+  if (cache.size > 400) {
+    const now = Date.now();
+    for (const [k, v] of cache) if (now - v.at >= 10 * 60 * 1000) cache.delete(k);
+    while (cache.size > 400) cache.delete(cache.keys().next().value);
+  }
   return data;
 }
 

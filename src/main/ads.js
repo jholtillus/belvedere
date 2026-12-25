@@ -7,9 +7,9 @@
 // ad marker most services show ("Ad 1 of 2 · 0:24") and reports it here. Any
 // button lifts the cover for the rest of that ad. Settings → Streaming turns it off.
 //
-// Ad notes: pressing Black screen while a service is open, and each automatic
-// cover, writes a short note of the ad markers on the page (text and element
-// names only) to ad-notes.txt, so detection can be fitted to each service.
+// Ad notes: pressing Black screen while a service is open writes a short note of
+// the ad markers on the page (text and element names only) to ad-notes.txt, so
+// detection can be fitted to each service.
 const { app, BrowserWindow, ipcMain, screen, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -17,7 +17,8 @@ const store = require('./store');
 const log = require('./logger');
 const quick = require('./quick');
 
-let cover = null;          // the black window with the countdown, made once
+let cover = null;          // the black window with the countdown (made for an ad break, released a while after)
+let release = null;
 let active = null;         // { wc, win, remaining, dismissed, text, service }
 let isService = () => false;
 let serviceOf = () => null;
@@ -199,6 +200,7 @@ function start(wc, report) {
   active = { wc, win, remaining: null, dismissed: false, text: report.text, service: serviceOf(wc), pod: report.pod || null };
   active.remaining = breakTime(report);
   fadeOutSound(wc);
+  clearTimeout(release);
   if (!cover) makeCover();
   const display = screen.getDisplayMatching(win.getBounds());
   cover.setBounds(quick.overscan(display.bounds));
@@ -208,7 +210,6 @@ function start(wc, report) {
   if (cover.webContents.isLoading()) cover.webContents.once('did-finish-load', startMusic); else startMusic();
   clearInterval(ticker);
   ticker = setInterval(tick, 1000);
-  note('automatic', wc, report);
   // A cover that outlasts any ad break means the marker was misread: give the picture back.
   clearTimeout(active.limit);
   active.limit = setTimeout(() => { if (active && active.wc === wc) finish(); }, 6 * 60 * 1000);
@@ -221,6 +222,9 @@ function finish() {
   active = null;
   if (!wc.isDestroyed()) fadeInSound(wc);
   if (cover && !cover.isDestroyed()) { cover.webContents.executeJavaScript('stopMusic()').catch(() => {}); hideCover(); } // the music fades out as the show returns
+  // Released after five minutes without another ad (made again for the next break).
+  clearTimeout(release);
+  release = setTimeout(() => { if (!active && cover && !cover.isDestroyed()) cover.destroy(); }, 5 * 60 * 1000);
 }
 
 // Any button while covered: show the ad (sound stays off) until it ends.
@@ -315,16 +319,15 @@ const SNAPSHOT = `(() => {
   return { url: location.origin + location.pathname, videos: v, lines: out };
 })()`;
 
-async function note(kind, wc, report) {
+async function note(wc) {
   if (!wc || wc.isDestroyed()) return;
   const snap = await wc.executeJavaScript(SNAPSHOT, true).catch(() => null);
   if (!snap) return;
   const lines = [
-    `=== ${new Date().toISOString()} · ${serviceOf(wc) || 'service'} · ${kind === 'manual' ? 'Black screen pressed' : 'covered automatically'}`,
+    `=== ${new Date().toISOString()} · ${serviceOf(wc) || 'service'} · Black screen pressed`,
     `page: ${snap.url}  videos: ${snap.videos.join(', ') || 'none'}`,
-    report ? `detected: "${report.text || ''}" remaining ${Number.isFinite(report.remaining) ? report.remaining + 's' : 'unknown'}` : null,
     ...snap.lines.map(l => '  ' + l), ''
-  ].filter(l => l !== null);
+  ];
   try {
     const file = notesFile();
     // Keep the file small: drop the older half past 400 KB.
@@ -336,15 +339,13 @@ async function note(kind, wc, report) {
 // Black screen pressed while a service is open: note what the page shows.
 function noteManual() {
   const win = currentWindow();
-  if (win && !win.isDestroyed()) note('manual', win.webContents, null);
+  if (win && !win.isDestroyed()) note(win.webContents);
 }
 
 function init({ isServiceWc, serviceIdOf, playbackWindow }) {
   isService = isServiceWc; serviceOf = serviceIdOf; currentWindow = playbackWindow;
   ipcMain.on('ad:state', (event, report) => { if (isService(event.sender)) update(event.sender, report); });
-  const ytAdFree = () => false; // YouTube's ad data is left alone (it stalls playback when it is removed)
-  ipcMain.handle('ad:config', event => ({ enabled: isService(event.sender) && enabled(), autoFullscreen: AUTO_FULLSCREEN.has(serviceOf(event.sender)), ytAdFree: ytAdFree(event.sender) }));
-  ipcMain.on('svc:ytAdFree', event => { event.returnValue = ytAdFree(event.sender); });
+  ipcMain.handle('ad:config', event => ({ enabled: isService(event.sender) && enabled(), autoFullscreen: AUTO_FULLSCREEN.has(serviceOf(event.sender)) }));
   ipcMain.on('svc:ytQuality', event => { event.returnValue = isService(event.sender) ? ((store.get('streaming') || {}).ytQuality || 'auto') : 'auto'; });
   // Playback trouble reported by a service page, for the log.
   ipcMain.on('svc:log', (event, msg) => { if (isService(event.sender) && typeof msg === 'string') log.warn(`${serviceOf(event.sender)}: ${msg.slice(0, 300)}`); });

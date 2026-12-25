@@ -2,7 +2,8 @@
 // The controller while a game runs (Windows). Belvedere's page doesn't see the
 // controller while the emulator is in front, so it is read straight from Windows
 // (XInput, the Xbox controller interface; reading it doesn't take it from the
-// emulator).
+// emulator) by Belvedere's Windows helper (winhelper.js), which also presses the
+// emulator's keys.
 //   View + Menu + LB + RB held for a second: quit the game.
 //   View + Menu held for a second: the game menu, over the game. The emulator is
 //   paused while it is open. Resume, Save state, Load state (in the chosen slot),
@@ -11,9 +12,7 @@
 // F1..F9 (FCEUX, Snes9x, VisualBoyAdvance-M), or the slot's number key then F5 or
 // F7 (Project64). xemu has no save states.
 const { BrowserWindow, screen, app } = require('electron');
-const { spawn } = require('child_process');
-const fs = require('fs');
-const path = require('path');
+const helper = require('./winhelper');
 const store = require('./store');
 const log = require('./logger');
 const notice = require('./notice');
@@ -36,63 +35,13 @@ const B = { UP: 0x1, DOWN: 0x2, LEFT: 0x4, RIGHT: 0x8, MENU: 0x10, VIEW: 0x20, L
 const QUIT = B.VIEW | B.MENU | B.LB | B.RB;
 const MENU = B.VIEW | B.MENU;
 
-const PAD_PS1 = String.raw`
-$ErrorActionPreference = 'SilentlyContinue'
-Add-Type -TypeDefinition @"
-using System; using System.Runtime.InteropServices; using System.Threading;
-public static class BelvederePad {
-  [StructLayout(LayoutKind.Sequential)] public struct STATE { public uint Packet; public ushort Buttons; public byte LT, RT; public short LX, LY, RX, RY; }
-  [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")] static extern uint Get14(uint i, out STATE s);
-  [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")] static extern uint Get910(uint i, out STATE s);
-  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
-  static bool old = false;
-  static int Read(uint i) {
-    STATE s; uint r;
-    try { r = old ? Get910(i, out s) : Get14(i, out s); } catch (DllNotFoundException) { old = true; r = Get910(i, out s); }
-    if (r != 0) return 0;
-    int b = s.Buttons;
-    // The left stick counts as the D-pad.
-    if (s.LY > 16000) b |= 0x1; if (s.LY < -16000) b |= 0x2; if (s.LX < -16000) b |= 0x4; if (s.LX > 16000) b |= 0x8;
-    return b;
-  }
-  // Buttons held on any controller, reported when they change.
-  public static void Watch() {
-    int last = -1;
-    while (true) {
-      int now = 0;
-      for (uint i = 0; i < 4; i++) now |= Read(i);
-      if (now != last) { Console.WriteLine("B " + now); Console.Out.Flush(); last = now; }
-      Thread.Sleep(25);
-    }
-  }
-  // Keys pressed together (in order), then let go.
-  public static void Press(string keys) {
-    byte[] vks = Array.ConvertAll(keys.Split(','), s => Convert.ToByte(s, 16));
-    foreach (byte k in vks) { keybd_event(k, (byte)MapVirtualKey(k, 0), 0, UIntPtr.Zero); Thread.Sleep(40); }
-    Thread.Sleep(80);
-    for (int i = vks.Length - 1; i >= 0; i--) { keybd_event(vks[i], (byte)MapVirtualKey(vks[i], 0), 2, UIntPtr.Zero); Thread.Sleep(40); }
-  }
-}
-"@
-# Keys to press come in on standard input ("K 10,70"), from another thread.
-$job = [PowerShell]::Create().AddScript({ [BelvederePad]::Watch() })
-$null = $job.BeginInvoke()
-while ($true) {
-  $line = [Console]::In.ReadLine()
-  if ($line -eq $null) { break }
-  if ($line.StartsWith('K ')) { [BelvederePad]::Press($line.Substring(2)) }
-}
-`;
-
-let helper = null;
 let session = null; // { sys, title, quit, mask, menu }
 let comboTimer = null;
 let getWin = () => null;
 
 function send(keys) {
-  if (!helper || !helper.stdin.writable || !keys || !keys.length) return;
-  helper.stdin.write(`K ${keys.map(k => k.toString(16)).join(',')}\n`);
+  if (!keys || !keys.length) return;
+  helper.send(`K ${keys.map(k => k.toString(16)).join(',')}`);
 }
 
 // ---------- The menu window ----------
@@ -226,37 +175,36 @@ function onButtons(mask) {
   }
 }
 
+// Buttons held, from the helper, while a game runs.
+let listening = false;
+function listen() {
+  if (listening) return;
+  listening = true;
+  helper.onLine(line => { const m = /^B (\d+)/.exec(line); if (m && session) onButtons(Number(m[1])); });
+}
+
 function start(sys, title, quit) {
   if (process.platform !== 'win32') return;
   stop();
   session = { sys, title, quit, mask: 0, menu: null, combo: null, afterRelease: null };
-  const script = path.join(app.getPath('userData'), 'games-pad.ps1');
-  try { fs.writeFileSync(script, PAD_PS1); } catch (e) { log.warn(`games: pad helper not written: ${e.message}`); return; }
-  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-  helper = p;
-  let buf = '';
-  p.stdout.on('data', d => {
-    buf += d; let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const m = /^B (\d+)/.exec(buf.slice(0, i).trim()); buf = buf.slice(i + 1);
-      if (m && helper === p) onButtons(Number(m[1]));
-    }
-  });
-  const gone = () => { if (helper === p) helper = null; };
-  p.once('exit', gone); p.once('error', gone);
+  listen();
+  helper.setFast(true);
 }
 
+// The game ended: the menu window goes (it's made again for the next game).
 function stop() {
   clearTimeout(comboTimer);
+  const was = session;
   session = null;
-  if (menuWin && !menuWin.isDestroyed()) menuWin.hide();
-  if (helper) { try { helper.stdin.end(); helper.kill(); } catch { /* gone */ } helper = null; }
+  if (menuWin && !menuWin.isDestroyed()) menuWin.destroy();
+  menuWin = null;
+  if (was) helper.setFast(false);
 }
 
 function init(getter) {
   getWin = getter;
-  app.on('before-quit', () => { stop(); if (menuWin && !menuWin.isDestroyed()) menuWin.destroy(); });
+  app.on('before-quit', stop);
 }
-function destroy() { stop(); if (menuWin && !menuWin.isDestroyed()) menuWin.destroy(); menuWin = null; }
 
-module.exports = { init, start, stop, destroy, onButtons, _state: () => session };
+module.exports = { init, start, stop, destroy: stop, onButtons, _state: () => session };
+

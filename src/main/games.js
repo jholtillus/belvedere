@@ -8,10 +8,11 @@ const fsp = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
-const { app, screen } = require('electron');
+const { screen } = require('electron');
 const store = require('./store');
 const log = require('./logger');
 const igdb = require('./igdb');
+const helper = require('./winhelper');
 
 // fullscreen: how the game fills Belvedere's screen.
 //   'borderless': the emulator's window loses its frame and menu and is stretched over the screen
@@ -245,227 +246,10 @@ function fileFor(id) {
 
 
 // ---------- Placing the emulator's window (Windows) ----------
-// A small PowerShell helper finds the emulator's main window and either makes it
-// a frameless window over Belvedere's screen, or moves it there and presses the
-// emulator's own full-screen key. Coordinates are in physical pixels.
-const PLACE_PS1 = String.raw`
-param([int]$TargetPid, [string]$Mode, [int]$X, [int]$Y, [int]$W, [int]$H, [string]$Keys, [int]$Settle = 700)
-$ErrorActionPreference = 'SilentlyContinue'
-Add-Type -TypeDefinition @"
-using System; using System.Runtime.InteropServices; using System.Threading;
-public static class BelvedereWin {
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-  public delegate bool EnumProc(IntPtr h, IntPtr l);
-  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
-  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
-  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetLong(IntPtr h, int i);
-  [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetLong(IntPtr h, int i, IntPtr v);
-  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
-  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] static extern bool SetMenu(IntPtr h, IntPtr m);
-  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-  public static void Aware() { SetThreadDpiAwarenessContext((IntPtr)(-4)); }
-  public static IntPtr Find(uint pid) {
-    IntPtr best = IntPtr.Zero; long area = 0;
-    EnumWindows((h, l) => {
-      uint p; GetWindowThreadProcessId(h, out p);
-      if (p == pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) {
-        RECT r; GetWindowRect(h, out r); long a = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
-        if (a > area) { area = a; best = h; }
-      }
-      return true;
-    }, IntPtr.Zero);
-    return best;
-  }
-  public static RECT Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
-  // "title | class | left,top right,bottom", for Belvedere's log.
-  public static string Describe(IntPtr h) {
-    var t = new System.Text.StringBuilder(200); var c = new System.Text.StringBuilder(200);
-    GetWindowText(h, t, 200); GetClassName(h, c, 200); RECT r = Rect(h);
-    return t + " | " + c + " | " + r.Left + "," + r.Top + " " + r.Right + "," + r.Bottom;
-  }
-  public static bool Covers(IntPtr h, int x, int y, int w, int hh) { RECT r = Rect(h); return r.Left <= x && r.Top <= y && r.Right >= x + w && r.Bottom >= y + hh; }
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
-  // A status bar along the bottom (Project64's) is kept just below the screen:
-  // the game is drawn above it.
-  static int StatusBarHeight(IntPtr h) {
-    IntPtr sb = FindWindowEx(h, IntPtr.Zero, "msctls_statusbar32", null);
-    if (sb == IntPtr.Zero || !IsWindowVisible(sb)) return 0;
-    RECT r = Rect(sb); return r.Bottom - r.Top;
-  }
-  [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr h);
-  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
-  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-  // Only what isn't right yet is changed: redoing it every time upsets some emulators.
-  public static void Borderless(IntPtr h, int x, int y, int w, int hh) {
-    long style = (long)GetLong(h, -16);
-    long frameless = style & ~(0x00C00000L | 0x00040000L | 0x00080000L | 0x00020000L | 0x00010000L);
-    bool changed = false;
-    if (frameless != style) { SetLong(h, -16, (IntPtr)frameless); changed = true; }
-    if (GetMenu(h) != IntPtr.Zero) { SetMenu(h, IntPtr.Zero); changed = true; }
-    if (IsZoomed(h) || IsIconic(h)) ShowWindow(h, 9);
-    hh += StatusBarHeight(h);
-    RECT r = Rect(h);
-    if (changed || r.Left != x || r.Top != y || r.Right - r.Left != w || r.Bottom - r.Top != hh)
-      SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0020 | 0x0040);
-  }
-  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
-  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
-  // An ordinary window, frame kept, sized so its inside exactly covers the screen.
-  // True once it does.
-  public static bool Fill(IntPtr h, int x, int y, int w, int hh) {
-    if (IsZoomed(h) || IsIconic(h)) ShowWindow(h, 9);
-    RECT wr = Rect(h), cr; GetClientRect(h, out cr);
-    POINT p = new POINT(); ClientToScreen(h, ref p);
-    if (p.X == x && p.Y == y && cr.Right == w && cr.Bottom == hh) return true;
-    int l = p.X - wr.Left, t = p.Y - wr.Top, r = wr.Right - (p.X + cr.Right), b = wr.Bottom - (p.Y + cr.Bottom);
-    SetWindowPos(h, IntPtr.Zero, x - l, y - t, w + l + r, hh + t + b, 0x0004 | 0x0040);
-    return false;
-  }
-  // Above the taskbar (a window that only nearly fills the screen leaves it showing).
-  public static void Topmost(IntPtr h) {
-    if (((long)GetLong(h, -20) & 0x8L) != 0) return;
-    SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
-  }
-  public static void Center(IntPtr h, int x, int y, int w, int hh) {
-    ShowWindow(h, 9);
-    RECT r = Rect(h); int ww = Math.Min(r.Right - r.Left, w), wh = Math.Min(r.Bottom - r.Top, hh);
-    SetWindowPos(h, IntPtr.Zero, x + (w - ww) / 2, y + (hh - wh) / 2, ww, wh, 0x0040 | 0x0004);
-  }
-  [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
-  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
-  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
-  // Full screen on whichever screen it is on.
-  public static bool FullOnOwnScreen(IntPtr h) {
-    MONITORINFO mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
-    if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return false;
-    RECT r = Rect(h); RECT m = mi.rcMonitor;
-    return r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
-  }
-  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
-  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
-  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
-  public static bool IsFront(IntPtr h) { return GetForegroundWindow() == h; }
-  // Makes the emulator the active window, so it gets the keyboard and doesn't
-  // pause itself (Project64 pauses when it isn't active). Windows lets a helper
-  // do this only while joined to the active window's input.
-  public static void Front(IntPtr h) {
-    IntPtr fg = GetForegroundWindow();
-    if (fg == h) return;
-    uint pid; uint fgThread = GetWindowThreadProcessId(fg, out pid), me = GetCurrentThreadId();
-    bool joined = fg != IntPtr.Zero && fgThread != me && AttachThreadInput(me, fgThread, true);
-    BringWindowToTop(h); SetForegroundWindow(h);
-    if (joined) AttachThreadInput(me, fgThread, false);
-  }
-  // A full-screen window moved whole onto another screen (no style changes).
-  // The window is minimized, or its middle is off Belvedere's screen (Dolphin can
-  // open its game window where it last was, even off every screen).
-  public static bool Lost(IntPtr h, int x, int y, int w, int hh) {
-    if (IsIconic(h)) return true;
-    RECT r = Rect(h); int cx = (r.Left + r.Right) / 2, cy = (r.Top + r.Bottom) / 2;
-    return cx < x || cy < y || cx >= x + w || cy >= y + hh;
-  }
-  // Brought back onto Belvedere's screen: full screen size stays full screen there.
-  public static void Bring(IntPtr h, int x, int y, int w, int hh) {
-    if (IsIconic(h)) ShowWindow(h, 9);
-    RECT r = Rect(h);
-    if (r.Right - r.Left >= w && r.Bottom - r.Top >= hh) Move(h, x, y, w, hh); else Center(h, x, y, w, hh);
-  }
-  public static void Move(IntPtr h, int x, int y, int w, int hh) { SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0004 | 0x0040); }
-  public static void Press(string keys) {
-    byte[] vks = Array.ConvertAll(keys.Split(','), s => Convert.ToByte(s, 16));
-    foreach (byte k in vks) { keybd_event(k, 0, 0, UIntPtr.Zero); Thread.Sleep(30); }
-    Thread.Sleep(60);
-    for (int i = vks.Length - 1; i >= 0; i--) { keybd_event(vks[i], 0, 2, UIntPtr.Zero); Thread.Sleep(30); }
-  }
-}
-"@
-[BelvedereWin]::Aware()
-function Alive { return [bool](Get-Process -Id $TargetPid -ErrorAction SilentlyContinue) }
-# Kept above Belvedere (whose window is full screen too) for the rest of the game,
-# and brought to the front for the first several seconds.
-function KeepUp {
-  $lost = 0
-  for ($i = 0; Alive; $i++) {
-    $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $script:h = $n }
-    # Off Belvedere's screen (or minimized) on two checks in a row: brought back.
-    if ($script:h -ne [IntPtr]::Zero -and [BelvedereWin]::Lost($script:h, $X, $Y, $W, $H)) { $lost++ } else { $lost = 0 }
-    if ($lost -ge 2) {
-      [Console]::Out.WriteLine('OFFSCREEN ' + [BelvedereWin]::Describe($script:h)); [Console]::Out.Flush()
-      [BelvedereWin]::Bring($script:h, $X, $Y, $W, $H); [BelvedereWin]::Front($script:h); $lost = 0
-    }
-    if ($script:h -ne [IntPtr]::Zero) { [BelvedereWin]::Topmost($script:h); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($script:h)) { [BelvedereWin]::Front($script:h) } }
-    if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
-  }
-}
-$h = [IntPtr]::Zero
-for ($i = 0; $i -lt 150 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 200; $h = [BelvedereWin]::Find([uint32]$TargetPid) }
-if ($h -eq [IntPtr]::Zero) { [Console]::Out.WriteLine('NOWINDOW'); exit 1 }
-[Console]::Out.WriteLine('FOUND ' + [BelvedereWin]::Describe($h)); [Console]::Out.Flush()
-Start-Sleep -Milliseconds $Settle
-$h = [BelvedereWin]::Find([uint32]$TargetPid)
-[Console]::Out.WriteLine('PLACING ' + [BelvedereWin]::Describe($h)); [Console]::Out.Flush()
-if ($Mode -eq 'borderless') {
-  # Kept over the screen for a while: emulators resize their window once the game has loaded.
-  # Then for the rest of the game, since some (Project64) put their menu bar back.
-  for ($i = 0; Alive; $i++) {
-    $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
-    if ($h -ne [IntPtr]::Zero) { [BelvedereWin]::Borderless($h, $X, $Y, $W, $H); [BelvedereWin]::Topmost($h); if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) } }
-    if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
-  }
-} elseif ($Mode -eq 'native') {
-  [BelvedereWin]::Front($h)
-  if ([BelvedereWin]::Covers($h, $X, $Y, $W, $H)) { KeepUp; exit 0 }   # already full screen on this screen
-  # Full screen on the other screen (it remembered full screen): out of it first.
-  if ($Keys -and [BelvedereWin]::FullOnOwnScreen($h)) { [BelvedereWin]::Press($Keys); Start-Sleep -Milliseconds 900 }
-  [BelvedereWin]::Center($h, $X, $Y, $W, $H)
-  Start-Sleep -Milliseconds 500
-  [BelvedereWin]::Front($h)
-  Start-Sleep -Milliseconds 150
-  if ($Keys) { [BelvedereWin]::Press($Keys) }
-  Start-Sleep -Milliseconds 800
-  KeepUp
-} elseif ($Mode -eq 'fill') {
-  # Moved onto the screen first (as if dragged), then sized; again until it fits,
-  # since the frame changes size between screens with different scaling.
-  [BelvedereWin]::Center($h, $X, $Y, $W, $H)
-  Start-Sleep -Milliseconds 400
-  # Kept above the taskbar, and kept in place, for the rest of the game.
-  for ($i = 0; Alive; $i++) {
-    $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
-    $null = [BelvedereWin]::Fill($h, $X, $Y, $W, $H)
-    [BelvedereWin]::Topmost($h)
-    if ($i -lt 15 -and -not [BelvedereWin]::IsFront($h)) { [BelvedereWin]::Front($h) }
-    if ($i -lt 40) { Start-Sleep -Milliseconds 400 } else { Start-Sleep -Milliseconds 1000 }
-  }
-} elseif ($Mode -eq 'move') {
-  # Started full screen on the main screen by its own option: wait for that, then
-  # move the full-screen window onto Belvedere's screen.
-  for ($i = 0; $i -lt 40 -and -not [BelvedereWin]::FullOnOwnScreen($h); $i++) { Start-Sleep -Milliseconds 300; $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n } }
-  Start-Sleep -Milliseconds 500
-  for ($i = 0; $i -lt 10; $i++) {
-    $n = [BelvedereWin]::Find([uint32]$TargetPid); if ($n -ne [IntPtr]::Zero) { $h = $n }
-    if ([BelvedereWin]::Covers($h, $X, $Y, $W, $H)) { break }
-    [BelvedereWin]::Move($h, $X, $Y, $W, $H)
-    Start-Sleep -Milliseconds 700
-  }
-  [BelvedereWin]::Front($h)
-  KeepUp
-} else {
-  [BelvedereWin]::Front($h)
-  KeepUp
-}
-exit 0
-`;
+// Belvedere's Windows helper (winhelper.js) finds the emulator's main window and
+// places it on Belvedere's screen for the whole game: frameless over the screen,
+// or moved there with the emulator's own full-screen key pressed. Coordinates are
+// in physical pixels.
 
 // ---------- The controller during a game: quit, and the game menu (gamemenu.js) ----------
 function watchForQuit() { if (running) require('./gamemenu').start(running.system, running.title, quit); }
@@ -611,27 +395,13 @@ function targetRect() {
   return screen.dipToScreenRect(win && !win.isDestroyed() ? win : null, display.bounds);
 }
 
+let placeLog = null;
 function placeWindow(child, sys, mode) {
-  if (process.platform !== 'win32') return null;
+  if (process.platform !== 'win32') return;
   const r = targetRect();
   if (mode === 'flag') mode = 'move';
-  const script = path.join(app.getPath('userData'), 'games-window.ps1');
-  try { fs.writeFileSync(script, PLACE_PS1); } catch (e) { log.warn(`games: helper not written: ${e.message}`); return null; }
-  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
-    '-TargetPid', String(child.pid), '-Mode', mode, '-X', String(r.x), '-Y', String(r.y), '-W', String(r.width), '-H', String(r.height), '-Keys', vkList(sys.hotkey) || '', '-Settle', String(sys.settle || 700)];
-  // Runs until the game ends (it keeps the window in place); stopped then.
-  const p = spawn('powershell.exe', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-  let buf = '';
-  p.stdout.on('data', d => {
-    buf += d; let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (!line) continue;
-      log.info(`games: window ${line.slice(0, 200)}`);
-    }
-  });
-  p.once('error', e => log.warn(`games: window placement: ${e.message}`));
-  return p;
+  if (!placeLog) placeLog = helper.onLine(line => { if (line.startsWith('W ')) log.info(`games: window ${line.slice(2, 202)}`); });
+  helper.send(`PLACE ${child.pid} ${mode} ${r.x} ${r.y} ${r.width} ${r.height} ${vkList(sys.hotkey) || '-'} ${sys.settle || 700}`);
 }
 
 async function launch(systemId, gameId) {
@@ -656,16 +426,15 @@ async function launch(systemId, gameId) {
   child.once('exit', code => { log.info(`games: ${sys.emulator} closed after ${Math.round((Date.now() - (running && running.child === child ? running.startedAt : Date.now())) / 1000)} s (code ${code})`); done(); });
   const done = () => {
     if (!running || running.child !== child) return;
-    const { placer } = running;
     running = null;
     stopQuitWatch();
-    if (placer) { try { placer.kill(); } catch { /* gone */ } }
+    helper.send('PLACE STOP');
     notify({ running: false });
     const win = getWin();
     if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.webContents.focus(); }
   };
   running.done = done;
-  running.placer = placeWindow(child, sys, mode);
+  placeWindow(child, sys, mode);
   watchForQuit();
   return { running: true, title: running.title };
 }

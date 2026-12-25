@@ -445,7 +445,7 @@ const extraFor = wc => { for (const [p, hnd] of extraTargets) if (wc.session ===
 
 function registerPadBridge() {
   const padEnabled = () => store.get('remote').device === 'xbox';
-  const isService = wc => SERVICES.some(s => wc.session === session.fromPartition(`persist:svc-${s.id}`)) || Boolean(extraFor(wc));
+  const isService = wc => Boolean(serviceIdOf(wc)) || Boolean(extraFor(wc));
   // Controller buttons set to the quick actions (keymap entries such as "Pad6").
   const padQuick = () => {
     const map = store.get('remote').keymap || {};
@@ -498,8 +498,15 @@ function flush(id) {
   return ses.cookies.flushStore().catch(() => {});
 }
 
-// Which service a page belongs to (by its session), and the open service window.
-const serviceIdOf = wc => { const s = SERVICES.find(x => wc.session === session.fromPartition(`persist:svc-${x.id}`)); return s ? s.id : null; };
+// Which service a page belongs to (by its session; remembered per page, as the
+// controller asks many times a second), and the open service window.
+const pageService = new WeakMap();
+function serviceIdOf(wc) {
+  if (pageService.has(wc)) return pageService.get(wc);
+  const s = SERVICES.find(x => wc.session === session.fromPartition(`persist:svc-${x.id}`));
+  pageService.set(wc, s ? s.id : null);
+  return s ? s.id : null;
+}
 const playbackWindow = () => (playback && !playback.isDestroyed() ? playback : null);
 function initAds() { ads.init({ isServiceWc: wc => Boolean(serviceIdOf(wc)), serviceIdOf, playbackWindow }); }
 
@@ -509,8 +516,6 @@ function flushAll() {
 }
 
 module.exports = {
-  FIREFOX_UA, googleSignInHeaders,
-  flushAll, serviceIdOf,
-  initAds, goBack, rememberTitlePage: (wc, url) => titlePages.set(wc, url), SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, checkSignedIn, launch, registerPadBridge, addPadTarget,
-  ALLOWED_PERMISSIONS, PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
+  flushAll, serviceIdOf, initAds, goBack, SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, launch, registerPadBridge, addPadTarget,
+  PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
 };

@@ -162,13 +162,23 @@ function hideCursorIfIdle(now) {
 
 const pointerActive = now => now - pointer.shownAt < POINTER_IDLE_MS;
 
-// Animation frames stop while the window is covered (the black screen): poll on a timer then.
-const nextPoll = () => document.hidden ? setTimeout(poll, 16) : requestAnimationFrame(poll);
+// Every frame while the controller is in use (the pointer moves smoothly); 30
+// times a second once it has been still for two seconds; twice a second with no
+// controller or while the window isn't in front. Animation frames stop while the
+// window is covered (the black screen), so a timer is used then.
+let lastInput = 0;
+function nextPoll(pad, focused, now) {
+  if (!pad || !focused) return setTimeout(poll, 500);
+  if (now - lastInput > 2000 || document.hidden) return setTimeout(poll, 33);
+  requestAnimationFrame(poll);
+}
 
 function poll() {
   const now = performance.now();
   const pad = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(p => p && p.connected && p.mapping === 'standard');
-  if (pad && document.hasFocus()) {
+  const focused = document.hasFocus();
+  if (pad && focused) {
+    if (pad.buttons.some(b => b.pressed) || pad.axes.some(a => Math.abs(a) > DEAD)) lastInput = now;
     // Left stick: pointer, with acceleration toward the edge of the stick.
     const [lx, ly, rx, ry] = pad.axes;
     const mag = Math.hypot(lx, ly);
@@ -200,13 +210,13 @@ function poll() {
       }
     });
   }
-  nextPoll();
+  nextPoll(pad, focused, now);
 }
 
 ipcRenderer.invoke('pad:config').then(cfg => {
   enabled = Boolean(cfg && cfg.enabled);
   quick = (cfg && cfg.quick) || {};
-  if (enabled) requestAnimationFrame(poll);
+  if (enabled) poll();
 }).catch(() => {});
 
 // ---- Ad watcher (see ads.js) ----
@@ -223,14 +233,22 @@ const STRONG = /\b(?:ads?|ad break|pubblicità|werbung|publicité|publicidad|anu
 const NOT_AD = /audio desc|add to|download|adult/i;
 const LABEL_ONLY = /^(?:Ad|Ads|Advertisement|ADVERTISEMENT|Sponsored|Pubblicità|Werbung|Anzeige|Publicité|Publicidad|Anuncio|Publicidade)(?:\s*\d+\s*(?:of|di|von|sur|de|\/)\s*\d+)?$/;
 
+const KNOWN_AD_HOST = /(^|\.)(netflix\.com|hbomax\.com|max\.com|amazon\.com|primevideo\.com)$/.test(location.hostname);
 // Services whose ad label is known (from ad notes): [label, countdown] selectors.
 const KNOWN_ADS = [
   ['[data-uia="ads-info-container"]', '[data-uia="ads-info-time"]'],                 // Netflix
   ['[data-testid="player-ux-ad-label"]', '[data-testid="player-ux-ad-timer"]'],      // HBO Max
   ['.atvwebplayersdk-ad-timer-remaining-time', '.atvwebplayersdk-ad-timer-remaining-time'] // Prime Video
 ];
-// The page and every open shadow root in it.
+// The page and every open shadow root in it (looked for again every few seconds).
+let rootsCache = null, rootsAt = 0;
 function allRoots() {
+  const now = Date.now();
+  if (rootsCache && now - rootsAt < 3000 && rootsCache.every(r => r === document || r.host.isConnected)) return rootsCache;
+  rootsAt = now;
+  return (rootsCache = findRoots());
+}
+function findRoots() {
   const roots = [document];
   for (let i = 0; i < roots.length && roots.length < 500; i++) {
     const w = document.createTreeWalker(roots[i] === document ? document.documentElement : roots[i], NodeFilter.SHOW_ELEMENT);
@@ -303,9 +321,11 @@ function around(el) {
   return (best.innerText || best.textContent || '').trim().replace(/\s+/g, ' ');
 }
 
+let scans = 0;
 function detectAd() {
   const video = bigVideo();
   if (!video) return null;
+  scans++;
   // YouTube marks the player itself while an ad plays.
   const yt = document.querySelector('.html5-video-player.ad-showing');
   if (yt) {
@@ -333,6 +353,9 @@ function detectAd() {
     const pod = podOf(labText) || own.concat(roots.flatMap(r => [...r.querySelectorAll(timeSel)])).map(t => podOf(t.innerText || t.textContent)).find(Boolean) || null;
     return { text: labText.slice(0, 80), remaining, pod };
   }
+  // Services whose label is known: the slower look through every text on the
+  // page (in case the label changes) only every third time.
+  if (KNOWN_AD_HOST && scans % 3) return null;
   const area = video.getBoundingClientRect();
   let label = null;
   const clocks = []; // clocks shown on their own ("0:24"), for a label whose countdown is drawn apart from it
@@ -360,6 +383,9 @@ function detectAd() {
 
 let adOn = false, hits = 0, misses = 0, lastSent = '';
 function watchAds() {
+  // A paused video: nothing changes (an ad cover stays as it is) until it plays.
+  const v = bigVideo();
+  if (v && v.paused && !v.ended) { setTimeout(watchAds, 700); return; }
   let found = null;
   try { found = detectAd(); } catch { /* a page mid-change: try again next time */ }
   if (found) { hits++; misses = 0; } else { misses++; hits = 0; }
@@ -498,16 +524,18 @@ function ytInfo(v) {
   try { const p = v.getVideoPlaybackQuality(); q = `, frames ${p.totalVideoFrames}, dropped ${p.droppedVideoFrames}`; } catch { /* none */ }
   return `${v.videoWidth}x${v.videoHeight} at ${Math.round(v.currentTime)} s, ready ${v.readyState}, network ${v.networkState}${q}`;
 }
-const ytStall = { time: -1, since: 0, nudged: 0, content: 0, adSince: 0, adEnded: 0, frameAt: 0, frameTime: -1, redrawn: 0, lastPress: 0 };
+const ytStall = { time: -1, since: 0, nudged: 0, content: 0, adSince: 0, adEnded: 0, frameAt: 0, frames: -1, redrawn: 0, lastPress: 0 };
 const ytWatched = new WeakSet();
 window.addEventListener('keydown', () => { ytStall.lastPress = Date.now(); }, true);
 // Sound outputs appearing or going (the TV's HDMI sound dropping out), for the log.
 if (IS_YOUTUBE) try { navigator.mediaDevices.addEventListener('devicechange', () => ytLog('sound or video devices changed')); } catch { /* none */ }
 window.addEventListener('mousedown', () => { ytStall.lastPress = Date.now(); }, true);
-function ytFrames(v) {
-  // A callback for each picture actually drawn.
-  const next = () => { try { v.requestVideoFrameCallback(() => { ytStall.frameAt = Date.now(); ytStall.frameTime = v.currentTime; if (v.isConnected) next(); }); } catch { /* not supported */ } };
-  next();
+// Pictures drawn so far: when the count moves, a new picture was drawn (read
+// every two seconds by the watchdog, rather than a callback for every frame).
+function ytFrames(v, now) {
+  let n = -1;
+  try { n = v.getVideoPlaybackQuality().totalVideoFrames; } catch { return; }
+  if (n !== ytStall.frames) { ytStall.frames = n; ytStall.frameAt = now; }
 }
 function ytReload(at, why) {
   const now = Date.now();
@@ -530,7 +558,6 @@ function ytWatchdog() {
     if (!v) return;
     if (!ytWatched.has(v)) {
       ytWatched.add(v);
-      ytFrames(v);
       v.addEventListener('error', () => ytLog(`video error ${v.error ? `${v.error.code} ${v.error.message || ''}` : ''} (${ytInfo(v)})`));
       v.addEventListener('pause', () => {
         const pressed = Math.max(ytStall.lastPress, Number(document.documentElement.dataset.bvPress) || 0);
@@ -563,6 +590,7 @@ function ytWatchdog() {
     }
     if (v.paused || v.ended || v.seeking) { ytStall.time = -1; return; }
     ytStall.content = v.currentTime;
+    ytFrames(v, now);
     // Every two minutes while playing: where it is and how the picture is doing.
     if (now - (ytStall.beat || 0) > 120000) { ytStall.beat = now; ytLog(`playing: ${ytInfo(v)}${document.hidden ? ', page hidden' : ''}, last picture ${ytStall.frameAt ? Math.round((now - ytStall.frameAt) / 1000) : '?'} s ago`); }
     if (Math.abs(v.currentTime - ytStall.time) > 0.05) {
@@ -596,11 +624,6 @@ if (IS_YOUTUBE) {
   setTimeout(ytAds, 800); // Skip pressed whenever YouTube offers it, cover or not
 }
 
-ipcRenderer.invoke('ad:config').then(cfg => {
-  if (!cfg || !cfg.enabled) return;
-  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', () => setTimeout(watchAds, 1500), { once: true });
-  else setTimeout(watchAds, 1500);
-}).catch(() => {});
 
 // ---- Playback: full screen and the mouse pointer ----
 // Some players (Disney+, Pluto TV) start inside the page rather than full screen,
@@ -632,6 +655,6 @@ function watchPlayback(autoFullscreen) {
   setTimeout(() => watchPlayback(autoFullscreen), 1000);
 }
 ipcRenderer.invoke('ad:config').then(cfg => {
-  const go = () => setTimeout(() => watchPlayback(Boolean(cfg && cfg.autoFullscreen)), 1500);
+  const go = () => setTimeout(() => { watchPlayback(Boolean(cfg && cfg.autoFullscreen)); if (cfg && cfg.enabled) watchAds(); }, 1500);
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', go, { once: true }); else go();
 }).catch(() => {});

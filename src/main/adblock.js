@@ -77,4 +77,4 @@ async function set(ses, on) {
   return Promise.race([pending, new Promise(resolve => setTimeout(() => resolve(false), 4000))]);
 }
 
-module.exports = { set, isOn: ses => active.has(ses), warmUp: () => loadBlocker().catch(() => {}) };
+module.exports = { set, isOn: ses => active.has(ses) };

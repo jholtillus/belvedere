@@ -639,9 +639,26 @@ async function launch(systemId, gameId) {
     const win = getWin();
     if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.webContents.focus(); }
   };
+  running.done = done;
   running.placer = placeWindow(child, sys, mode);
   watchForQuit();
   return { running: true, title: running.title };
+}
+
+// "Stop emulators": every emulator Belvedere knows (by program name), whether
+// Belvedere started it or not, asked to close (so it can save), then forced
+// after three seconds. Belvedere's own game state is cleared and it comes back.
+function stopAll() {
+  const names = [...new Set(SYSTEMS.flatMap(s => [].concat(s.exe).map(e => path.basename(e))))];
+  const was = running;
+  log.info('games: stop emulators');
+  if (process.platform === 'win32') {
+    const kill = force => execFile('taskkill', [...(force ? ['/F'] : []), '/T', ...names.flatMap(n => ['/IM', n])], { windowsHide: true }, () => {});
+    kill(false);
+    setTimeout(() => kill(true), 3000);
+  } else if (was) was.child.kill();
+  setTimeout(() => { if (running && running === was && running.done) running.done(); }, 4000); // in case its exit was never seen
+  return { stopping: names.length, wasRunning: Boolean(was) };
 }
 
 // Closes the emulator the way its close button would (so it saves), then forcibly.
@@ -670,4 +687,4 @@ function setMode(systemId, mode) {
 function init(getter, send) { getWin = getter; notify = send; }
 const status = () => ({ root: settings().root, running: running ? { system: running.system, title: running.title } : null });
 
-module.exports = { SYSTEMS, init, list, scan, launch, setLock, allowOnce, isLocked, quit, setRoot, setMode, status, fileFor, titleOf, details, media, searchFor, setMatch, rematch, matchAll };
+module.exports = { SYSTEMS, init, list, scan, launch, stopAll, setLock, allowOnce, isLocked, quit, setRoot, setMode, status, fileFor, titleOf, details, media, searchFor, setMatch, rematch, matchAll };

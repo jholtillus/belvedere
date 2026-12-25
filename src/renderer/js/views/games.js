@@ -110,8 +110,12 @@ export async function render(el) {
   };
   const stopWatching = padmode.watchController(paintGate);
   const refresh = btn('Refresh', { cls: 'ghost', icon: icon('refresh'), onClick: () => paint(true) });
+  // Closes every emulator, in case one is stuck or out of sight.
+  const stopAll = btn('Stop emulators', { cls: 'ghost', icon: icon('x'), onClick: async () => {
+    try { await api.games.stopAll(); toast('Closing any running emulators…'); } catch (e) { toast(e.message || 'The emulators couldn’t be stopped.', { error: true }); }
+  } });
   const pads = padBar();
-  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), refresh), pads.el, banner, body, gate);
+  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), h('div.btn-row', { 'data-nav-group': '' }, stopAll, refresh)), pads.el, banner, body, gate);
   paintGate();
 
   const paintBanner = () => {

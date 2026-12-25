@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld('belvedere', {
   titles: { fix: (target, pick) => call('titles:fix', target, pick), fixes: () => call('titles:fixes') },
   games: {
     list: opts => call('games:list', opts), status: () => call('games:status'), launch: (system, game) => call('games:launch', system, game),
-    quit: () => call('games:quit'), setMode: (system, mode) => call('games:setMode', system, mode), chooseRoot: () => call('games:chooseRoot'),
+    quit: () => call('games:quit'), stopAll: () => call('games:stopAll'), setMode: (system, mode) => call('games:setMode', system, mode), chooseRoot: () => call('games:chooseRoot'),
     openFolder: () => call('games:openFolder'), onState: on('games:state'), onChanged: on('games:changed'),
     pads: watching => call('games:pads', watching), onPads: on('games:pads'),
     details: id => call('games:details', id), media: id => call('games:media', id), search: (id, text) => call('games:search', id, text), setMatch: (id, igdbId) => call('games:setMatch', id, igdbId),

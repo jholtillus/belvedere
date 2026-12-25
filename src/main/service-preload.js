@@ -385,16 +385,27 @@ function ytAds() {
     const ad = player && player.classList.contains('ad-showing');
     const v = player && player.querySelector('video');
     if (ad && v) {
-      if (!ytAd) { ytAd = { since: Date.now() }; ytLog(`ad started at ${Math.round(ytStall.content)} s`); }
+      if (!ytAd) { ytAd = { since: Date.now(), skipSeen: 0, clicks: 0 }; ytLog(`ad started at ${Math.round(ytStall.content)} s`); }
       const skip = [...player.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button, button[id^="skip-button"], .videoAdUiSkipButton')]
         .find(b => { const r = b.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).display !== 'none'; });
+      if (skip && !ytAd.skipSeen) ytAd.skipSeen = Date.now();
       if (skip && Date.now() - ytSkipAt > 1200) {
         ytSkipAt = Date.now();
+        ytAd.clicks++;
         const r = skip.getBoundingClientRect();
         ipcRenderer.send('ad:skip', Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+        // After two real clicks with no effect, the button is pressed from the page as well.
+        if (ytAd.clicks > 2) try { skip.click(); } catch { /* next time */ }
+      }
+      // The ad's controls once, for the log (to fit the Skip button if YouTube renames it).
+      if (!ytAd.noted && Date.now() - ytAd.since > 8000) {
+        ytAd.noted = true;
+        const btns = [...player.querySelectorAll('button, [role=button]')].filter(b => /skip|ad/i.test(`${b.className} ${b.id} ${b.getAttribute('aria-label') || ''} ${b.textContent}`))
+          .slice(0, 6).map(b => `${b.tagName.toLowerCase()}.${String(b.className).trim().split(/\s+/).join('.')}${b.id ? `#${b.id}` : ''} "${clean(b.textContent).slice(0, 20)}"`);
+        ytLog(`ad controls: ${btns.join(' | ') || 'none'}`);
       }
     } else if (ytAd) {
-      ytLog(`ad ended after ${Math.round((Date.now() - ytAd.since) / 1000)} s`);
+      ytLog(`ad ended after ${Math.round((Date.now() - ytAd.since) / 1000)} s; Skip ${ytAd.skipSeen ? `shown after ${Math.round((ytAd.skipSeen - ytAd.since) / 1000)} s, pressed ${ytAd.clicks} times` : 'never shown'}`);
       ytAd = null;
       ytStall.adEnded = Date.now();
     }
@@ -535,6 +546,8 @@ function ytWatchdog() {
     }
     if (v.paused || v.ended || v.seeking) { ytStall.time = -1; return; }
     ytStall.content = v.currentTime;
+    // Every two minutes while playing: where it is and how the picture is doing.
+    if (now - (ytStall.beat || 0) > 120000) { ytStall.beat = now; ytLog(`playing: ${ytInfo(v)}${document.hidden ? ', page hidden' : ''}, last picture ${ytStall.frameAt ? Math.round((now - ytStall.frameAt) / 1000) : '?'} s ago`); }
     if (Math.abs(v.currentTime - ytStall.time) > 0.05) {
       if (ytStall.time < 0) { ytStall.frameAt = now; ytStall.redrawn = 0; }
       ytStall.time = v.currentTime; ytStall.since = now; ytStall.nudged = 0;

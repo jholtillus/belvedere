@@ -190,6 +190,7 @@ function openWindow(id, url, { fullscreen, parent }) {
   });
   win.webContents.on('responsive', () => { if (hung) { clearTimeout(hung); hung = null; log.info(`${id}: page responding again`); } });
   win.once('ready-to-show', () => win.show());
+  win.on('closed', () => log.info(`${id}: closed`));
   win.loadURL(url);
   return win;
 }
@@ -508,7 +509,7 @@ function flushAll() {
 
 module.exports = {
   FIREFOX_UA, googleSignInHeaders,
-  flushAll,
+  flushAll, serviceIdOf,
   initAds, goBack, rememberTitlePage: (wc, url) => titlePages.set(wc, url), SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, checkSignedIn, launch, registerPadBridge, addPadTarget,
   ALLOWED_PERMISSIONS, PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
 };

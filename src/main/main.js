@@ -535,7 +535,34 @@ app.whenReady().then(async () => {
 
 // Media keys reach the focused window as ordinary key events, so no system-wide capture is needed
 // (a global shortcut would steal Play/Pause from other apps such as Spotify).
-app.on('before-quit', () => { store.flush(); services.flushAll(); tunnel.stop(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); });
+app.on('before-quit', () => { store.flush(); services.flushAll(); tunnel.stop(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); if (watchAwakeId !== null) powerSaveBlocker.stop(watchAwakeId); });
+
+// The display kept awake (no screen saver, no display sleep) while a streaming
+// service is open or a game runs. Windows doesn't count the controller, or the
+// keys Belvedere presses for it, as use of the PC, and a streaming site's own
+// request lapses while its video is muted or covered (the ad cover). After the
+// display sleeps, hardware-decoded video can stay black until it is reopened.
+let watchAwakeId = null;
+setInterval(() => {
+  let busy = false;
+  try {
+    busy = BrowserWindow.getAllWindows().some(w => !w.isDestroyed() && w.isVisible() && services.serviceIdOf(w.webContents))
+      || Boolean(require('./games').status().running);
+  } catch { /* next time */ }
+  if (busy && watchAwakeId === null) watchAwakeId = powerSaveBlocker.start('prevent-display-sleep');
+  if (!busy && watchAwakeId !== null) { powerSaveBlocker.stop(watchAwakeId); watchAwakeId = null; }
+}, 5000);
+
+// Sleep, waking, locking and screen changes, for the log.
+app.whenReady().then(() => {
+  const { powerMonitor, screen } = require('electron');
+  for (const ev of ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'user-did-become-active', 'user-did-resign-active']) powerMonitor.on(ev, () => log.info(`power: ${ev}`));
+  const desc = d => `${d.bounds.width}x${d.bounds.height} at ${d.bounds.x},${d.bounds.y} (${Math.round(d.scaleFactor * 100)}%)`;
+  screen.on('display-added', (_e, d) => log.info(`screen added: ${desc(d)}`));
+  screen.on('display-removed', (_e, d) => log.info(`screen removed: ${desc(d)}`));
+  screen.on('display-metrics-changed', (_e, d, changed) => log.info(`screen changed (${changed.join(', ')}): ${desc(d)}`));
+  app.on('gpu-info-update', () => { if (process.uptime() > 30) log.info('graphics: GPU information changed (driver reset or device change)'); });
+});
 app.on('window-all-closed', () => app.quit());
 // Stopping Belvedere from its console (Ctrl+C, or closing the PowerShell window
 // that ran npm start) quits normally, so logins are written to disk first.

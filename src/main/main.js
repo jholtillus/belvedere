@@ -32,7 +32,10 @@ let widevine = 'unknown'; // ready | unavailable | missing (not the castlabs bui
 
 // One Belvedere at a time: a second launch (e.g. a desktop shortcut pressed twice) focuses the first.
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+app.on('second-instance', () => {
+  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  else if (app.isReady()) createWindow(); // started again while it was closing
+});
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true, bypassCSP: false } }
@@ -92,7 +95,10 @@ function createWindow() {
   });
   displays.watch(() => win);
   // Its helper windows (the notice) would otherwise keep Belvedere running once it is closed.
-  win.on('closed', () => { require('./notice').destroy(); require('./gamemenu').destroy(); });
+  // Belvedere's window closed: Belvedere quits. (Its hidden windows, such as the
+  // screen covers and the ad cover, would otherwise keep it running unseen, and
+  // the next start would find it still there.)
+  win.on('closed', () => { win = null; require('./notice').destroy(); require('./gamemenu').destroy(); app.quit(); });
   // The interface never navigates away or opens windows itself; links go to the default browser.
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
@@ -531,6 +537,14 @@ app.whenReady().then(async () => {
 // (a global shortcut would steal Play/Pause from other apps such as Spotify).
 app.on('before-quit', () => { store.flush(); services.flushAll(); tunnel.stop(); if (awakeId !== null) powerSaveBlocker.stop(awakeId); if (watchAwakeId !== null) powerSaveBlocker.stop(watchAwakeId); });
 app.on('will-quit', () => store.flush()); // what the other quit handlers changed
+// Quitting never hangs: if something holds it up (a window that won't close, a
+// page that doesn't answer), Belvedere ends anyway after a few seconds.
+let quitTimer = null;
+app.on('before-quit', () => {
+  if (quitTimer) return;
+  quitTimer = setTimeout(() => { log.warn('quit: still running after 5 s, ending'); try { store.flush(); } catch { /* ending anyway */ } app.exit(0); }, 5000);
+});
+app.on('quit', () => { setTimeout(() => process.exit(0), 2000).unref(); });
 
 // The display kept awake (no screen saver, no display sleep) while a streaming
 // service is open or a game runs. Windows doesn't count the controller, or the

@@ -459,6 +459,7 @@ function stopAll() {
 function quit() {
   if (!running) return false;
   const { child } = running;
+  notify({ running: true, system: running.system, title: running.title, closing: true }); // the controller is ignored meanwhile
   if (process.platform === 'win32') {
     execFile('taskkill', ['/PID', String(child.pid), '/T'], { windowsHide: true }, () => {});
     setTimeout(() => { if (running && running.child === child) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {}); }, 8000);

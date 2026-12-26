@@ -147,9 +147,24 @@ function poll(t) {
   else requestAnimationFrame(poll);
 }
 
+// Just after a game closes, the controller is ignored for a few seconds: the
+// buttons that closed it, and any pressed while the emulator shut down, are not
+// taken as presses in Belvedere. Buttons still held after that count only once
+// let go and pressed again.
+let lockedUntil = 0;
+if (api.games && api.games.onState) {
+  let wasRunning = false;
+  api.games.onState(st => {
+    if (st.closing) lockedUntil = performance.now() + 15000; // until it has closed
+    else if (wasRunning && !st.running) lockedUntil = performance.now() + 3000;
+    wasRunning = Boolean(st.running);
+  });
+}
+
 function readPads(t) {
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   if (!pads.length) return;
+  if (t < lockedUntil) { held.clear(); away = true; return; }
   // While a streaming window has focus, the controller belongs to that window.
   // Buttons still down when Belvedere gets it back (the Back that closed a YouTube
   // video) are not new presses: they count only once let go and pressed again.

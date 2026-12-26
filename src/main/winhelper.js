@@ -301,14 +301,27 @@ public static class BelvedereHelper {
       } else if (Mode == "native") {
         Front(h);
         if (Covers(h, X, Y, W, H)) { KeepUp(); return; } // already full screen on this screen
+        // Keys with their scan codes: some emulators (Dolphin) read only those.
         // Full screen on the other screen (it remembered full screen): out of it first.
-        if (keys && FullOnOwnScreen(h)) { Press(Keys, false, 30); Thread.Sleep(900); }
+        if (keys && FullOnOwnScreen(h)) { Press(Keys, true, 30); Thread.Sleep(900); }
         Center(h, X, Y, W, H);
         Thread.Sleep(500);
         Front(h);
         Thread.Sleep(150);
-        if (keys) Press(Keys, false, 30);
-        Thread.Sleep(800);
+        if (keys) Press(Keys, true, 30);
+        Thread.Sleep(1500);
+        // Not full screen yet: once more, then (if it still isn't) its window is
+        // made frameless over the screen instead.
+        Refind();
+        if (keys && Alive() && !Covers(h, X, Y, W, H)) {
+          Say("W NOT FULL SCREEN, again " + Describe(h));
+          Front(h); Thread.Sleep(150); Press(Keys, true, 30); Thread.Sleep(1500); Refind();
+        }
+        if (Alive() && !Covers(h, X, Y, W, H)) {
+          Say("W NOT FULL SCREEN, filling the screen " + Describe(h));
+          for (int i = 0; Alive(); i++) { Refind(); if (h != IntPtr.Zero) { Borderless(h, X, Y, W, H); Raise(i); } Pause(i); }
+          return;
+        }
         KeepUp();
       } else if (Mode == "move") {
         for (int i = 0; i < 40 && !FullOnOwnScreen(h) && Alive(); i++) { Thread.Sleep(300); Refind(); }

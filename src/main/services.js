@@ -517,5 +517,5 @@ function flushAll() {
 
 module.exports = {
   flushAll, serviceIdOf, initAds, goBack, SERVICES, list, configure, setAdReduction, signIn, signOut, markSignedIn, launch, registerPadBridge, addPadTarget,
-  PRELOAD, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
+  PRELOAD, pressKey, setKeyHandler: fn => { keyHandler = fn; }, keyAction: input => (keyHandler ? keyHandler(input) : null)
 };

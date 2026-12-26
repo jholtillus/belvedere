@@ -322,12 +322,21 @@ function around(el) {
 }
 
 let scans = 0;
+// YouTube marks its player while an ad plays: "ad-showing", and in its newer
+// player "ad-interrupting" (or only the ad's own overlay is there).
+function ytAdOn(p) {
+  if (!p) return false;
+  if (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')) return true;
+  const o = p.querySelector('.ytp-ad-player-overlay-layout, .ytp-ad-player-overlay, .ytp-ad-persistent-progress-bar-container');
+  return Boolean(o && o.getClientRects().length);
+}
+
 function detectAd() {
   const video = bigVideo();
   if (!video) return null;
   scans++;
   // YouTube marks the player itself while an ad plays.
-  const yt = document.querySelector('.html5-video-player.ad-showing');
+  const yt = [...document.querySelectorAll('.html5-video-player')].find(ytAdOn);
   if (yt) {
     const label = yt.querySelector('.ytp-ad-duration-remaining, .ytp-ad-preview-text, .ytp-ad-text');
     const left = label ? seconds(label.textContent) : null;
@@ -405,23 +414,35 @@ function watchAds() {
 // blacks out playback when they are. The sound setting goes back when it ends.
 let ytAd = null; // { since } while an ad shows
 let ytSkipAt = 0;
+// YouTube's Skip button (by its known names, or a button in the player that
+// reads Skip), if it can be pressed now. Only inside the player: the page's own
+// "Skip navigation" link is not it.
+const SKIP_SELECTORS = '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button, .ytp-ad-skip-button-slot button, button[id^="skip-button"], [id^="skip-button"] button, .videoAdUiSkipButton';
+const usable = b => { const r = b.getBoundingClientRect(); return r.width > 4 && r.height > 4 && (b.checkVisibility ? b.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : getComputedStyle(b).visibility !== 'hidden'); };
+function ytSkipButton(player) {
+  const known = [...player.querySelectorAll(SKIP_SELECTORS)].find(usable);
+  if (known) return known;
+  return [...player.querySelectorAll('button, [role=button]')].find(b => /^skip\b/i.test(clean(b.getAttribute('aria-label') || b.textContent || '')) && usable(b)) || null;
+}
 function ytAds() {
   try {
     const player = document.querySelector('.html5-video-player');
-    const ad = player && player.classList.contains('ad-showing');
+    const ad = ytAdOn(player);
     const v = player && player.querySelector('video');
     if (ad && v) {
       if (!ytAd) { ytAd = { since: Date.now(), skipSeen: 0, clicks: 0 }; ytLog(`ad started at ${Math.round(ytStall.content)} s`); }
-      const skip = [...player.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button, button[id^="skip-button"], .videoAdUiSkipButton')]
-        .find(b => { const r = b.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).display !== 'none'; });
+      const skip = ytSkipButton(player);
       if (skip && !ytAd.skipSeen) ytAd.skipSeen = Date.now();
       if (skip && Date.now() - ytSkipAt > 1200) {
         ytSkipAt = Date.now();
         ytAd.clicks++;
         const r = skip.getBoundingClientRect();
-        ipcRenderer.send('ad:skip', Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
-        // After two real clicks with no effect, the button is pressed from the page as well.
-        if (ytAd.clicks > 2) try { skip.click(); } catch { /* next time */ }
+        // A real click on it; after two with no effect, a real Enter on it as well
+        // (focused); after four, pressed from the page too.
+        if (ytAd.clicks > 2) try { skip.focus(); } catch { /* next time */ }
+        ipcRenderer.send('ad:skip', Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2), ytAd.clicks > 2);
+        if (ytAd.clicks > 4) try { skip.click(); } catch { /* next time */ }
+        if (ytAd.clicks === 3) ytLog(`Skip not taken: ${skip.tagName.toLowerCase()}.${String(skip.className).trim().split(/\s+/).join('.')} at ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`);
       }
       // The ad's controls once, for the log (to fit the Skip button if YouTube renames it).
       if (!ytAd.noted && Date.now() - ytAd.since > 8000) {
@@ -491,6 +512,40 @@ function ytEmbedMode() {
     if (cancel && cancel.offsetParent !== null) cancel.click();
     const player = document.getElementById('movie_player');
     if (player && player.classList.contains('ytp-fullscreen') === false && window.__belvedereLastW !== innerWidth) { window.__belvedereLastW = innerWidth; window.dispatchEvent(new Event('resize')); }
+    ytHideRail();
+  }
+}
+// YouTube's newer column of buttons beside the video ("More videos",
+// "Description", "Comments", "Ask"): hidden. Found by what its buttons say, as
+// its names change: the smallest part of the page holding two or more of them.
+const RAIL_CORE = /^(more videos|description|comments?|ask)\b/i;
+let railAt = 0;
+function ytHideRail() {
+  const now = Date.now();
+  if (now - railAt < 2500) return;
+  railAt = now;
+  const player = document.getElementById('movie_player');
+  const video = player && player.querySelector('video');
+  if (!video) return;
+  const label = b => clean(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '');
+  const core = [...document.querySelectorAll('button, [role=button], a[role=link], yt-button-shape, tp-yt-paper-button')]
+    .filter(b => !b.closest('[data-bv-hidden]') && RAIL_CORE.test(label(b)) && b.getClientRects().length);
+  for (const b of core) {
+    if (b.closest('[data-bv-hidden]')) continue; // its column was just hidden
+    for (let el = b.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (el.contains(video)) break; // the player itself, or the page around it
+      const n = core.filter(x => x !== b && el.contains(x)).length;
+      if (n >= 1) {
+        // Only a column or bar of buttons, not a whole part of the page.
+        const r = el.getBoundingClientRect();
+        if (r.width * r.height < innerWidth * innerHeight * 0.4 && !el.querySelector('video, ytd-comments, #comments')) {
+          el.dataset.bvHidden = '1';
+          el.style.setProperty('display', 'none', 'important');
+          ytLog(`side buttons hidden: ${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}.${String(el.className).trim().split(/\s+/).slice(0, 3).join('.')}`);
+        }
+        break;
+      }
+    }
   }
 }
 
@@ -561,7 +616,7 @@ function ytWatchdog() {
       v.addEventListener('error', () => ytLog(`video error ${v.error ? `${v.error.code} ${v.error.message || ''}` : ''} (${ytInfo(v)})`));
       v.addEventListener('pause', () => {
         const pressed = Math.max(ytStall.lastPress, Number(document.documentElement.dataset.bvPress) || 0);
-        if (Date.now() - pressed > 3000 && !v.ended && !player.classList.contains('ad-showing')) {
+        if (Date.now() - pressed > 3000 && !v.ended && !ytAdOn(player)) {
           ytLog(`paused, not by a press (${ytInfo(v)})${ytDialogSeen ? `, dialog: ${ytDialogSeen}` : ''}`);
           ytStall.unasked = { at: Date.now(), time: v.currentTime, tries: 0 };
         }
@@ -570,7 +625,7 @@ function ytWatchdog() {
     }
     const now = Date.now();
     // An ad that never ends (the player stuck showing it): reopened where the video was.
-    const ad = player.classList.contains('ad-showing');
+    const ad = ytAdOn(player);
     if (ad) { if (!ytStall.adSince) ytStall.adSince = now; else if (now - ytStall.adSince > 90000) { ytStall.adSince = 0; ytReload(ytStall.content, 'ad did not end'); } ytStall.time = -1; return; }
     ytStall.adSince = 0;
     // Paused within a few seconds of an ad ending, with no press: played again.

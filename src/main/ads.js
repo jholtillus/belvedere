@@ -350,12 +350,18 @@ function init({ isServiceWc, serviceIdOf, playbackWindow }) {
   // Playback trouble reported by a service page, for the log.
   ipcMain.on('svc:log', (event, msg) => { if (isService(event.sender) && typeof msg === 'string') log.warn(`${serviceOf(event.sender)}: ${msg.slice(0, 300)}`); });
   // YouTube's Skip button, pressed with a real click (the page ignores scripted ones).
-  ipcMain.on('ad:skip', (event, x, y) => {
+  // YouTube's Skip button, pressed as a person would: a click on it, and with
+  // enter, Enter as well (the page has focused the button).
+  ipcMain.on('ad:skip', (event, x, y, enter) => {
     const wc = event.sender;
     if (!isService(wc) || serviceOf(wc) !== 'youtube' || !Number.isFinite(x) || !Number.isFinite(y)) return;
     wc.sendInputEvent({ type: 'mouseMove', x, y });
     wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
-    setTimeout(() => { if (!wc.isDestroyed()) wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); }, 40);
+    setTimeout(() => {
+      if (wc.isDestroyed()) return;
+      wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      if (enter) require('./services').pressKey(wc, { keyCode: 'Enter', char: '\r' }); // marked as Belvedere's own: the cover stays
+    }, 40);
   });
   ipcMain.on('svc:fullscreen', event => {
     if (!isService(event.sender) || !AUTO_FULLSCREEN.has(serviceOf(event.sender))) return;

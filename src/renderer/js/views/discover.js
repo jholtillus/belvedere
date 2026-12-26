@@ -130,7 +130,7 @@ export async function render(el, params = {}) {
     filterBtn.replaceChildren(btn('Filters', { cls: n ? 'accent' : '', icon: icon('filter'), onClick: () => openFilters(f, genres, apply) }));
     if (n) filterBtn.firstChild.append(h('span.count', { style: { background: 'var(--accent-ink)', color: 'var(--accent)' } }, n));
     const available = activeServices();
-    serviceBar.replaceChildren(chip('Physical media', f.physical !== false, on => apply({ ...f, physical: on }), { color: 'var(--accent)' }), ...available.map(s => chip(s.name, f.services.includes(s.id), on => {
+    serviceBar.replaceChildren(chip('Discs', f.physical !== false, on => apply({ ...f, physical: on }), { color: 'var(--accent)' }), ...available.map(s => chip(s.name, f.services.includes(s.id), on => {
       f.services = on ? [...f.services, s.id] : f.services.filter(x => x !== s.id); apply(f);
     }, { color: s.color })));
     if (chipAt >= 0 && serviceBar.children[chipAt]) focus.focus(serviceBar.children[chipAt], { scroll: false });

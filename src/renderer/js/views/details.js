@@ -3,7 +3,7 @@ import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
 import { hiddenMessage, flashSaved } from '../core/titles.js';
 import { state, isAllowed, activeServices, serviceById, MOVIE_RATINGS, TV_RATINGS, refreshLibrary, refreshProgress, inWatchlist, toggleWatchlist, isHidden, hideFromFeed, onShelf, refreshPhysical } from '../core/state.js';
-import { openDiscEditor, openDiscList } from '../components/disc-editor.js';
+import { openDiscEditor, openDiscList, withAdmin } from '../components/disc-editor.js';
 import { artwork } from '../components/card.js';
 import { pinPrompt, toast, openOverlay } from '../core/ui.js';
 import { openService } from './services.js';
@@ -20,18 +20,30 @@ function changeSource(item, shown) {
   const shelf = !local && item.source === 'physical' ? onShelf(item) : null;
   const target = local ? { source: 'local', ids: item.episodes ? item.episodes.map(e => e.id) : [item.id] }
     : shelf ? { source: 'physical', ids: shelf.entries.map(e => e.id) }
-    : { source: 'catalog', type: item.type, tmdbId: item.origTmdbId || item.tmdbId };
+    : { source: 'catalog', type: item.origType || item.type, tmdbId: item.origTmdbId || item.tmdbId, service: item.service };
   openSourceTitle({
     current: `${shown.title}${shown.year ? ` (${shown.year})` : ''}`,
     query: shown.title,
     search: async text => (await api.catalog.search(text)).map(r => ({ ...r, key: `${r.type}-${r.tmdbId}`, sub: r.type === 'tv' ? 'Series' : 'Movie' })),
     pick: async r => {
-      const res = await api.titles.fix(target, { type: r.type, tmdbId: r.tmdbId });
+      const res = await withAdmin(() => api.titles.fix(target, { type: r.type, tmdbId: r.tmdbId }));
+      if (res === undefined) return; // PIN not given
       if (local) { await refreshLibrary(); const show = item.episodes ? { ...item, episodes: item.episodes.map(e => state.library.items.find(i => i.id === e.id) || e) } : state.library.items.find(i => i.id === item.id); router.go('details', { item: show || item }, { replace: true }); return; }
       if (shelf) await refreshPhysical();
-      router.go('details', { item: { id: `${r.type}-${r.tmdbId}`, source: shelf ? 'physical' : 'catalog', type: r.type, tmdbId: r.tmdbId, title: r.title, year: r.year, poster: r.poster, origTmdbId: res.source === 'catalog' ? target.tmdbId : undefined } }, { replace: true });
+      const hand = res.source === 'catalog' && !res.undone;
+      router.go('details', { item: { id: `${r.type}-${r.tmdbId}`, source: shelf ? 'physical' : 'catalog', type: r.type, tmdbId: r.tmdbId, title: r.title, year: r.year, poster: r.poster, service: item.service,
+        ...(hand ? { origType: target.type, origTmdbId: target.tmdbId, matchedByHand: true } : {}) } }, { replace: true });
     }
   });
+}
+
+// Back to the title the card had before it was matched by hand.
+async function undoMatch(item) {
+  const target = { source: 'catalog', type: item.origType, tmdbId: item.origTmdbId, service: item.service };
+  try { if (await withAdmin(() => api.titles.fix(target, { type: item.origType, tmdbId: item.origTmdbId })) === undefined) return; }
+  catch { toast('Could not undo the match.', { error: true }); return; }
+  toast('Match undone');
+  router.go('details', { item: { id: `${item.origType}-${item.origTmdbId}`, source: 'catalog', type: item.origType, tmdbId: item.origTmdbId, service: item.service, title: item.title } }, { replace: true });
 }
 
 // "My List" toggle shared by streaming and local titles.
@@ -141,8 +153,12 @@ async function streamDetails(el, item) {
   // It is the service the card named, when the title is really there, so the card and this page agree.
   const watchable = o => INCLUDED_KINDS.includes(o.kind) && activeServices().some(s => s.id === o.serviceId);
   const mine = activeServices().map(s => s.id); // in priority order
+  // A card matched by hand stays on the service it came from, even before the
+  // catalog lists the new title there (a series that has just come out).
+  const handService = item.matchedByHand && item.service && activeServices().some(s => s.id === item.service) ? { serviceId: item.service, kind: 'flatrate' } : null;
   const primary = d.offers.find(o => watchable(o) && o.serviceId === item.service)
-    || d.offers.filter(watchable).sort((a, b) => mine.indexOf(a.serviceId) - mine.indexOf(b.serviceId))[0];
+    || d.offers.filter(watchable).sort((a, b) => mine.indexOf(a.serviceId) - mine.indexOf(b.serviceId))[0]
+    || handService;
   const paint = () => {
     // A disc on the shelf comes first; streaming is then the alternative.
     const shelf = onShelf(item) || onShelf(d);
@@ -175,10 +191,11 @@ async function streamDetails(el, item) {
           shelfNote(onShelf(item) || onShelf(d)),
           actions,
           allowed ? h('div.section-label', 'Where to watch') : null,
-          allowed ? offersBlock(d) : null,
+          allowed ? (handService && !d.offers.some(o => INCLUDED_KINDS.includes(o.kind)) ? h('p', `On ${serviceById(item.service).name} (matched by hand; not yet in the streaming listings).`) : offersBlock(d)) : null,
           h('div.section-label', 'Content reviews'),
           reviewButtons(d),
-          h('div.btn-row.source-row', { 'data-nav-group': '' }, sourceButton(() => changeSource(item, d))))));
+          h('div.btn-row.source-row', { 'data-nav-group': '' }, sourceButton(() => changeSource(item, d)),
+            item.matchedByHand ? btn('Undo match', { cls: 'ghost', icon: icon('rewind'), onClick: () => undoMatch(item) }) : null))));
     requestAnimationFrame(() => (el.querySelector('[data-nav-autofocus]') || el.querySelector('[data-nav]'))?.focus());
   };
   paint();
@@ -292,10 +309,14 @@ export async function render(el, { item }) {
   if (item.source === 'physical' && !item.tmdbId) discDetails(body, item);
   else if (item.source === 'local') localDetails(body, item);
   else {
-    // A streaming title matched by hand to another: open that one.
-    const fixes = await api.titles.fixes().catch(() => ({}));
-    const fix = item.tmdbId && fixes[`${item.type}:${item.tmdbId}`];
-    if (fix && !(fix.type === item.type && fix.tmdbId === item.tmdbId)) item = { ...item, id: `${fix.type}-${fix.tmdbId}`, type: fix.type, tmdbId: fix.tmdbId, origTmdbId: item.tmdbId };
+    // A service's card matched by hand to another title: open that one. Not for a
+    // disc on the shelf (it has its own match) or a title already redirected.
+    if (item.source !== 'physical' && !item.matchedByHand && item.tmdbId) {
+      const fixes = await api.titles.fixes().catch(() => ({}));
+      const own = `${item.type}:${item.tmdbId}`;
+      const fix = (item.service && fixes[`${item.service}|${own}`]) || fixes[own];
+      if (fix && !(fix.type === item.type && fix.tmdbId === item.tmdbId)) item = { ...item, id: `${fix.type}-${fix.tmdbId}`, type: fix.type, tmdbId: fix.tmdbId, origType: item.type, origTmdbId: item.tmdbId, matchedByHand: true };
+    }
     await streamDetails(body, item);
   }
 }

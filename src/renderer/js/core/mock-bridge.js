@@ -52,6 +52,7 @@ let parental = { hasAdminPin: true, unlocked: !/[?&]locked/.test(location.search
 const wait = (v, ms = 120) => new Promise(r => setTimeout(() => r(structuredClone(v)), ms));
 const fail = code => { const e = new Error(code); e.code = code; return Promise.reject(e); };
 
+const fixStore = {};
 export function createMock() {
   return {
     profiles: {
@@ -192,7 +193,16 @@ export function createMock() {
     },
     progress: { get: () => wait(progress), set: (k, v) => { progress[k] = { ...v, updatedAt: Date.now() }; return wait(true); } },
     display: (() => { let pick = '2'; const list = () => [{ id: '1', number: 1, width: 1920, height: 1080, primary: true }, { id: '2', number: 2, width: 3840, height: 2160, primary: false }].map(d => ({ ...d, chosen: d.id === pick, current: d.id === pick })); let size = 'auto'; return { list: () => wait(list()), choose: id => { pick = id; return wait(list()); }, size: () => wait({ value: size, sizes: [1, 1.25, 1.5, 1.75, 2], auto: 1.5 }), setSize: v => { size = v; return wait({ value: v, sizes: [1, 1.25, 1.5, 1.75, 2], auto: 1.5 }); } }; })(),
-    titles: { fix: (target, pick) => wait({ source: target.source, ...pick }), fixes: () => wait({}) },
+    titles: {
+      fix: (target, pick) => {
+        if (target.source !== 'catalog') return wait({ source: target.source, ...pick });
+        const own = `${target.type}:${target.tmdbId}`, key = `${target.service ? `${target.service}|` : ''}${own}`;
+        const undo = pick.type === target.type && pick.tmdbId === target.tmdbId;
+        if (undo) { delete fixStore[key]; delete fixStore[own]; } else fixStore[key] = { type: pick.type, tmdbId: pick.tmdbId };
+        return wait({ source: 'catalog', ...pick, undone: undo });
+      },
+      fixes: () => wait({ ...fixStore })
+    },
     games: (() => {
       const mk = (system, titles) => titles.map((t, i) => ({ id: `${system}-${i}`, system, title: t, file: t + '.rom', cover: null }));
       const systems = [

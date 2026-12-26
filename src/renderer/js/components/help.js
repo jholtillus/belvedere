@@ -43,7 +43,7 @@ const PAGES = {
       ['Naming files', 'Name movies like “Arrival (2016).mp4” and episodes like “Show Name S01E02.mkv”, so posters and age ratings are found.'], MOVE]
   },
   physical: {
-    title: 'Physical media', intro: 'Your shelf of DVDs, Blu-rays and 4K discs.',
+    title: 'Discs', intro: 'Your shelf of DVDs, Blu-rays and 4K discs.',
     sections: [
       ['Adding', 'Add disc records a disc: its title, its format and where it’s kept. Belvedere matches it to the catalog for artwork and details.'],
       ['Using the shelf', 'Choose a disc to see its page. Discs also show on a title’s page as “On your shelf”.'],

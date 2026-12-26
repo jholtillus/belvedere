@@ -26,7 +26,7 @@ import * as game from './views/game.js';
 import { helpButton } from './components/help.js';
 import * as padmode from './core/padmode.js';
 
-const NAV = [['home', 'Home', 'home'], ['discover', 'Discover', 'compass'], ['library', 'Library', 'library'], ['physical', 'Physical media', 'disc'], ['youtube', 'YouTube', 'play'], ['games', 'Games', 'gamepad'], ['search', 'Search', 'search']];
+const NAV = [['home', 'Home', 'home'], ['discover', 'Discover', 'compass'], ['library', 'Library', 'library'], ['physical', 'Discs', 'disc'], ['youtube', 'YouTube', 'play'], ['games', 'Games', 'gamepad'], ['search', 'Search', 'search']];
 
 // Power menu: everything a remote-only user needs to leave the couch-mode app.
 async function powerMenu() {

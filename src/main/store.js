@@ -27,7 +27,7 @@ const DEFAULTS = {
   youtubeLater: {},              // { [profileId]: [video, …] } the YouTube tab's Watch later list
   games: { root: 'C:\\emulation', modes: {}, igdb: { clientId: '', clientSecret: '' } }, // emulators and games (see games.js)
   gameMeta: {},                  // { [game id]: IGDB match } (see games.js)
-  titleFixes: {},                // { 'movie:123': { type, tmdbId } } a streaming title matched by hand
+  titleFixes: {},                // { 'max|movie:123': { type, tmdbId } } a service's card matched by hand to another title
   homeBoot: 0,                   // counts launches; picks which genres the home page shows
   catalog: { tmdbApiKey: '', region: 'US', language: 'en-US' },
   remote: {

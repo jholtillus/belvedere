@@ -34,7 +34,7 @@ export async function render(el) {
     status.textContent = parts.join(' · ');
 
     head.replaceChildren(
-      h('h1', 'Physical media'),
+      h('h1', 'Discs'),
       segmented([['all', 'All'], ['movie', 'Movies'], ['tv', 'Shows']], view.type, v => { view.type = v; paint(); }),
       segmented([['all', 'Any format'], ...state.physical.formats.map(f => [f, f])], view.format, v => { view.format = v; paint(); }),
       unmatched ? chip(`Not matched (${unmatched})`, view.unmatched, on => { view.unmatched = on; paint(); }) : null,

@@ -14,7 +14,7 @@ export async function withAdmin(fn) {
   try { return await fn(); }
   catch (e) {
     if (e.code !== 'ADMIN_LOCKED') throw e;
-    const ok = await pinPrompt({ title: 'Settings PIN', message: 'Enter the settings PIN to change physical media.', verify: async p => { try { await api.parental.unlock(p); return true; } catch { return false; } } });
+    const ok = await pinPrompt({ title: 'Settings PIN', message: 'Enter the settings PIN to make this change.', verify: async p => { try { await api.parental.unlock(p); return true; } catch { return false; } } });
     if (!ok) return undefined;
     return fn();
   }
@@ -81,12 +81,12 @@ export function openDiscEditor({ entry = null, prefill = {}, onDone = () => {} }
     await refreshPhysical();
     document.dispatchEvent(new CustomEvent('physical-changed'));
     ov.close();
-    toast(isNew ? `${payload.label} added to Physical media` : 'Saved');
+    toast(isNew ? `${payload.label} added to Discs` : 'Saved');
     onDone();
   };
 
   const remove = async () => {
-    if (!await confirm({ title: `Remove ${entry.label}?`, message: 'Removes this disc from Physical media.', okLabel: 'Remove', danger: true })) return;
+    if (!await confirm({ title: `Remove ${entry.label}?`, message: 'Removes this disc from Discs.', okLabel: 'Remove', danger: true })) return;
     try { if (await withAdmin(() => api.physical.remove(entry.id)) === undefined) return; }
     catch { return toast('Could not remove this disc.', { error: true }); }
     await refreshPhysical();

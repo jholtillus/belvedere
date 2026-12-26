@@ -142,9 +142,9 @@ const STEPS = [
   },
   {
     id: 'shelf', title: 'Your disc shelf',
-    lede: 'Physical media keeps a list of the DVDs, Blu-rays and 4K discs you own, with artwork and where each is kept. A title you own on disc shows “On your shelf” on its page.',
+    lede: 'Discs keeps a list of the DVDs, Blu-rays and 4K discs you own, with artwork and where each is kept. A title you own on disc shows “On your shelf” on its page.',
     body: () => h('div.setup-points',
-      point('disc', 'Add disc', 'On the Physical media tab, or Add to shelf on any title’s page.'),
+      point('disc', 'Add disc', 'On the Discs tab, or Add to shelf on any title’s page.'),
       point('search', 'Matched for you', 'Belvedere finds the title’s artwork and details.'))
   },
   {

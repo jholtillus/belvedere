@@ -342,11 +342,30 @@ function registerIpc() {
       for (const id of target.ids || []) await physical.setMatch(String(id), { type, tmdbId });
       return { source: 'physical', type, tmdbId };
     }
-    const key = `${target.type === 'tv' ? 'tv' : 'movie'}:${Number(target.tmdbId)}`;
-    store.update('titleFixes', f => ({ ...(f || {}), [key]: { type, tmdbId } }));
-    return { source: 'catalog', type, tmdbId };
+    // Kept for the service whose card it was (a movie can be matched wrongly on
+    // one service and rightly everywhere else); choosing the original undoes it.
+    const origType = target.type === 'tv' ? 'tv' : 'movie', origId = Number(target.tmdbId);
+    const svc = typeof target.service === 'string' && /^[a-z0-9-]+$/.test(target.service) ? target.service : '';
+    const key = `${svc ? `${svc}|` : ''}${origType}:${origId}`;
+    const undo = type === origType && tmdbId === origId;
+    store.update('titleFixes', f => {
+      const next = { ...(f || {}) };
+      // Undoing also clears an older match for every service, and one saved
+      // under the wrong type by an earlier version.
+      if (undo) { delete next[key]; delete next[`${origType}:${origId}`]; }
+      else next[key] = { type, tmdbId };
+      return next;
+    });
+    return { source: 'catalog', type, tmdbId, undone: undo };
   });
   handle('titles:fixes', () => store.get('titleFixes') || {});
+  // Matches an earlier version saved under the wrong type when one was undone
+  // ("tv:671" sending to movie 671, the same number): removed.
+  {
+    const f = store.get('titleFixes') || {};
+    const bad = Object.keys(f).filter(k => { const m = /(movie|tv):(\d+)$/.exec(k); return m && f[k] && Number(m[2]) === f[k].tmdbId && m[1] !== f[k].type; });
+    if (bad.length) { const next = { ...f }; for (const k of bad) delete next[k]; store.set('titleFixes', next); log.info(`titles: ${bad.length} broken match(es) removed`); }
+  }
 
   // Physical media: shared by every profile; changes need the settings PIN.
   handle('physical:list', () => { physical.run(); return { items: physical.list(), ...physical.status(), formats: physical.FORMATS }; });

@@ -15,7 +15,7 @@ import * as padmode from '../core/padmode.js';
 import { render as renderServices } from './services.js';
 
 const SECTIONS = [
-  ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Library', 'folder'],
+  ['profiles', 'Profiles', 'users'], ['parental', 'Parental controls', 'shield'], ['library', 'Media', 'folder'],
   ['services', 'Services', 'tv'], ['catalog', 'Catalog', 'compass'], ['streaming', 'Streaming', 'play'], ['youtube', 'YouTube channels', 'play'], ['games', 'Games', 'gamepad'], ['remote', 'Remote', 'remote'], ['display', 'Display', 'monitor'],
   ['history', 'Watch history', 'eye'], ['hidden', 'Hidden titles', 'eyeOff'], ['updates', 'Updates', 'download'], ['backup', 'Backup', 'archive'], ['about', 'About', 'info']
 ];
@@ -169,7 +169,7 @@ function ratingsPanel(repaint) {
       h('span.badge', { class: r && r !== 'mixed' ? '' : 'muted' }, r === 'mixed' ? 'Mixed' : r || 'Unrated'),
       btn('Set rating', { cls: 'sm', icon: icon('shield'), onClick: () => setRating(e, () => repaint()) }));
   });
-  return panel('Age ratings', `${entries.length} title${entries.length === 1 ? '' : 's'} in your library. Ratings you set here are kept when files are matched again.`,
+  return panel('Age ratings', `${entries.length} title${entries.length === 1 ? '' : 's'} in Media. Ratings you set here are kept when files are matched again.`,
     h('div', { style: { marginBottom: 'var(--s-4)' } }, segmented([['all', 'All'], ['unrated', 'Unrated'], ['pin', 'Needs settings PIN']], ratingFilter, v => { ratingFilter = v; repaint(); })),
     h('div.list', rows.length ? rows : [h('p', ratingFilter === 'all' ? 'No files yet. Add a folder above.' : 'Nothing in this list.')]));
 }
@@ -460,7 +460,7 @@ async function aboutSection(body) {
       listRow('Streaming copy protection (Widevine)', drm),
       listRow('Catalog (TMDB)', tmdb),
       listRow('Signed-in services', signedIn.length ? signedIn.join(', ') : 'None'),
-      listRow('Library', `${state.library.items.length} files in ${state.library.folders.length} folders`),
+      listRow('Media', `${state.library.items.length} files in ${state.library.folders.length} folders`),
       listRow('Data folder', info.dataDir || '', btn('Open logs', { cls: 'sm', icon: icon('folder'), onClick: () => api.app.openLogs() })))),
     panel('Setup', null, h('div.list', listRow('Run the setup guide again', 'Walks through profiles, PIN, catalog, services, ads, YouTube, folders, games, screens and the remote.', btn('Start', { cls: 'sm', onClick: () => router.go('setup', {}, { root: true }) })))),
     panel('Credits', null, h('p', 'This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is provided by JustWatch.')));
@@ -488,7 +488,7 @@ async function historySection(body, repaint) {
   const profiles = [...new Map(list.map(e => [e.profileId, e.profileName])).entries()];
   if (historyFilter !== 'all' && !profiles.some(([id]) => id === historyFilter)) historyFilter = 'all';
   const shown = list.filter(e => historyFilter === 'all' || e.profileId === historyFilter);
-  const whereOf = e => e.source === 'local' ? 'Library' : (serviceById(e.service)?.name || e.service || 'Streaming');
+  const whereOf = e => e.source === 'local' ? 'Media' : (serviceById(e.service)?.name || e.service || 'Streaming');
   const dayOf = t => {
     const d = new Date(t), today = new Date();
     const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400e3);
@@ -514,7 +514,7 @@ async function historySection(body, repaint) {
     rows.push(listRow([e.title, e.episode].filter(Boolean).join(' · '), [whereOf(e), e.profileName, timeOf(e.at)].join(' · '),
       btn('Remove', { cls: 'sm ghost', icon: icon('trash'), onClick: () => remove(e) })));
   }
-  body.append(panel('Watch history', 'Every title started in Belvedere, on every profile, from the services and your library. Only the Main profile sees this page.',
+  body.append(panel('Watch history', 'Every title started in Belvedere, on every profile, from the services and Media. Only the Main profile sees this page.',
     profiles.length > 1 ? h('div', { style: { marginBottom: 'var(--s-5)' } }, segmented([['all', 'All profiles'], ...profiles.map(([id, name]) => [id, name])], historyFilter, v => { historyFilter = v; historyShown = 50; repaint(); })) : null,
     shown.length ? h('div.list', rows) : h('p', { style: { color: 'var(--text-3)' } }, 'Nothing watched yet.'),
     h('div.btn-row', { style: { marginTop: 'var(--s-5)' } },
@@ -529,7 +529,7 @@ async function hiddenSection(body, repaint) {
     try { await unhide(ids); toast(msg); repaint(); }
     catch (err) { toast(errMsg(err), { error: true }); }
   };
-  const kind = i => i.source === 'local' ? 'Library' : (serviceById(i.service)?.name || (i.type === 'tv' ? 'Series' : 'Movie'));
+  const kind = i => i.source === 'local' ? 'Media' : (serviceById(i.service)?.name || (i.type === 'tv' ? 'Series' : 'Movie'));
   body.append(panel('Hidden titles', `Titles ${state.profile ? `${state.profile.name} has` : 'this profile has'} hidden with “Hide from feed” or the Hide title button. They don’t appear on Home, in Discover or in Search. Restore one to show it again.`,
     list.length
       ? h('div.list', list.map(i => listRow(i.title, [kind(i), i.year].filter(Boolean).join(' · '),

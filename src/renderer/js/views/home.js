@@ -13,7 +13,7 @@ const open = item => router.go('details', { item });
 function heroContent(item, kicker) {
   const meta = [item.year, item.type === 'tv' ? 'Series' : 'Movie', item.score ? `★ ${item.score}` : null].filter(Boolean);
   return [
-    h('span.hero-kicker', item.source === 'local' ? 'From your library' : kicker),
+    h('span.hero-kicker', item.source === 'local' ? 'From Media' : kicker),
     h('h1', item.title),
     h('div.meta-line', meta.flatMap((m, i) => i ? [h('span.sep'), h('span', m)] : [h('span', m)])),
     item.overview ? h('p', item.overview) : null,
@@ -108,7 +108,8 @@ export async function render(el) {
       genreRows.push({ type: 'movie', genre: movies[i] }, { type: 'tv', genre: shows[i] });
     }
   }
-  const newFilters = { movie: filtersFor('movie', { yearFrom: year - 1, sort: 'popularity.desc' }), tv: filtersFor('tv', { yearFrom: year - 1, sort: 'popularity.desc' }) };
+  // Newest first (already out), with no minimum of votes: what has just arrived.
+  const newFilters = { movie: filtersFor('movie', { yearFrom: year - 1, sort: 'primary_release_date.desc', fresh: true }), tv: filtersFor('tv', { yearFrom: year - 1, sort: 'primary_release_date.desc', fresh: true }) };
 
   const [newMovies, newShows, genreItems, mine] = await Promise.all([
     canBrowse ? fetchRow(newFilters.movie) : [],
@@ -168,6 +169,6 @@ export async function render(el) {
     ...genreRows.map((g, i) => row(label(g), shown(genreItems[i]).slice(0, ROW_SIZE), {
       onSelect: open, more: discover(g.type, { genres: [g.genre[0]], sort: 'vote_average.desc' })
     })),
-    row('Recently added to your library', recentFiles, { sub: `${local.length} titles`, onSelect: open })
+    row('Recently added to Media', recentFiles, { sub: `${local.length} titles`, onSelect: open })
   );
 }

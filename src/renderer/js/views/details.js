@@ -155,7 +155,11 @@ async function streamDetails(el, item) {
   const mine = activeServices().map(s => s.id); // in priority order
   // A card matched by hand stays on the service it came from, even before the
   // catalog lists the new title there (a series that has just come out).
-  const handService = item.matchedByHand && item.service && activeServices().some(s => s.id === item.service) ? { serviceId: item.service, kind: 'flatrate' } : null;
+  // A show not yet in the listings, made by one of your services: that service.
+  const listed = d.offers.some(o => INCLUDED_KINDS.includes(o.kind) && activeServices().some(s => s.id === o.serviceId));
+  const network = !listed && (d.networkServices || []).find(id => activeServices().some(s => s.id === id));
+  const handService = item.matchedByHand && item.service && activeServices().some(s => s.id === item.service) ? { serviceId: item.service, kind: 'flatrate' }
+    : network ? { serviceId: network, kind: 'flatrate', network: true } : null;
   const primary = d.offers.find(o => watchable(o) && o.serviceId === item.service)
     || d.offers.filter(watchable).sort((a, b) => mine.indexOf(a.serviceId) - mine.indexOf(b.serviceId))[0]
     || handService;
@@ -191,7 +195,7 @@ async function streamDetails(el, item) {
           shelfNote(onShelf(item) || onShelf(d)),
           actions,
           allowed ? h('div.section-label', 'Where to watch') : null,
-          allowed ? (handService && !d.offers.some(o => INCLUDED_KINDS.includes(o.kind)) ? h('p', `On ${serviceById(item.service).name} (matched by hand; not yet in the streaming listings).`) : offersBlock(d)) : null,
+          allowed ? (handService && !d.offers.some(o => INCLUDED_KINDS.includes(o.kind)) ? h('p', handService.network ? `Made for ${serviceById(handService.serviceId).name}; not yet in the streaming listings.` : `On ${serviceById(item.service).name} (matched by hand; not yet in the streaming listings).`) : offersBlock(d)) : null,
           h('div.section-label', 'Content reviews'),
           reviewButtons(d),
           h('div.btn-row.source-row', { 'data-nav-group': '' }, sourceButton(() => changeSource(item, d)),

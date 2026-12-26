@@ -112,7 +112,9 @@ async function discover(filters = {}) {
     'vote_average.gte': filters.minScore || undefined,
     // Rating sorts only count titles with enough votes to mean something; the
     // other orders skip titles almost nobody has seen.
-    'vote_count.gte': filters.minScore || /^vote_average/.test(filters.sort || '') ? 100 : 20,
+    // Fresh (Home's new titles): no minimum, as a title out this week has hardly
+    // any votes yet; being on one of your services is the filter.
+    'vote_count.gte': filters.minScore || /^vote_average/.test(filters.sort || '') ? 100 : filters.fresh ? undefined : 20,
     'with_runtime.lte': filters.maxRuntime || undefined
   };
   if (filters.certificationLte) {
@@ -204,6 +206,13 @@ function forProfile(profile, filters = {}) {
 }
 const kidsOnly = profile => Boolean(profile && profile.kind === 'kids' && profile.familyOnly !== false);
 
+const NETWORKS = { max: ['hbo', 'hbo max', 'max'], netflix: ['netflix'], disney: ['disney+', 'disney plus'], prime: ['prime video', 'amazon prime video', 'amazon'],
+  hulu: ['hulu'], appletv: ['apple tv+', 'apple tv'], peacock: ['peacock'], paramount: ['paramount+', 'paramount plus'] };
+function networkService(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return Object.keys(NETWORKS).find(id => NETWORKS[id].includes(n)) || null;
+}
+
 async function details(type, tmdbId) {
   const { region } = cfg();
   const append = type === 'movie' ? 'release_dates,watch/providers' : 'content_ratings,watch/providers';
@@ -226,6 +235,9 @@ async function details(type, tmdbId) {
   }
   return {
     ...normalize(d, type), rating,
+    // A show's own network, as one of the services (an HBO series is on HBO Max
+    // from day one, before the streaming listings have it).
+    networkServices: type === 'tv' ? [...new Set((d.networks || []).map(n => networkService(n.name)).filter(Boolean))] : [],
     runtime: d.runtime || d.episode_run_time?.[0] || null,
     genres: (d.genres || []).map(g => g.name),
     tagline: d.tagline || '',

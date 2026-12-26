@@ -33,7 +33,7 @@ export async function render(el) {
     const open = item => router.go('details', { item });
     set(results,
       shelf.length ? h('h3', 'Discs') : null, shelf.length ? grid(shelf, { onSelect: open }) : null,
-      local.length ? h('h3', 'In your library') : null, local.length ? grid(local, { onSelect: open }) : null,
+      local.length ? h('h3', 'In Media') : null, local.length ? grid(local, { onSelect: open }) : null,
       allowedStream.length ? h('h3', 'Streaming') : null, allowedStream.length ? grid(allowedStream, { onSelect: open }) : null,
       !shelf.length && !local.length && !allowedStream.length ? h('div.empty', { style: { margin: '0', maxWidth: 'none' } }, icon('search'), h('h3', 'No results'), h('p', `Nothing matched “${q}”.`)) : null);
     labelCards(results);

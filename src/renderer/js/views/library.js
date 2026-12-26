@@ -50,7 +50,7 @@ export async function render(el, params) {
 
   el.append(
     h('header.page-head',
-      h('h1', 'Library'),
+      h('h1', 'Media'),
       segmented([['all', 'All'], ['movie', 'Movies'], ['tv', 'Shows']], filter, v => { filter = v; paint(); }),
       h('span.spacer'),
       btn('Rescan', { cls: 'ghost', icon: icon('refresh'), onClick: rescan }),

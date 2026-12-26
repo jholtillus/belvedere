@@ -22,7 +22,7 @@ const PAGES = {
       ['Later', 'Everything here can be changed in Settings, and the guide run again from Settings → About.'], MOVE]
   },
   home: {
-    title: 'Home', intro: 'What to watch next, gathered from your services, your library and your discs.',
+    title: 'Home', intro: 'What to watch next, gathered from your services, your media and your discs.',
     sections: [
       ['Rows', 'Continue watching picks up where you left off. My List holds titles you saved. Other rows show what’s new and popular on the services this profile uses.'],
       ['Opening a title', 'Choose a poster for its page: where to watch it, its age rating, the cast and more. Details on the featured title does the same.'],
@@ -36,7 +36,7 @@ const PAGES = {
       ['Limits', 'Titles above this profile’s rating limit aren’t shown.'], MOVE]
   },
   library: {
-    title: 'Library', intro: 'Movies and shows stored on this PC, an external drive or a network share.',
+    title: 'Media', intro: 'Movies and shows stored on this PC, an external drive or a network share.',
     sections: [
       ['Playing', 'Choose a title to open its page, then Play. Shows list their seasons and episodes.'],
       ['Folders', 'Manage folders adds or removes the folders Belvedere looks in. Rescan looks again for new files.'],
@@ -81,7 +81,7 @@ const PAGES = {
       ['Ads', 'While an ad plays, Belvedere covers it in black with the time left (Settings → Streaming → Ad cover).'], MOVE]
   },
   search: {
-    title: 'Search', intro: 'Finds movies, shows and people across the catalog, your library and your shelf.',
+    title: 'Search', intro: 'Finds movies, shows and people across the catalog, your media and your discs.',
     sections: [
       ['Typing', 'Type with the on-screen keyboard or a keyboard; results appear as you type.'],
       ['Results', 'Choose a result for its page. Titles above this profile’s limit aren’t shown.'], MOVE]
@@ -89,13 +89,13 @@ const PAGES = {
   details: {
     title: 'Title page', intro: 'Everything about a movie or show, and where to watch it.',
     sections: [
-      ['Watching', 'Choose a service to open it there, or Play for a file in your library. Start over plays from the beginning; shows offer Play first episode and their seasons.'],
+      ['Watching', 'Choose a service to open it there, or Play for a file in Media. Start over plays from the beginning; shows offer Play first episode and their seasons.'],
       ['Your shelf', 'Add to shelf records a disc you own; Edit disc changes it.'],
       ['Limits', 'A title above this profile’s limit needs Unlock with PIN. Age rating explains why it has its rating.'],
       ['Tidying', 'Hide from feed keeps it off Home and Discover. Match title fixes a library file matched to the wrong title.'], MOVE]
   },
   player: {
-    title: 'Player', intro: 'Plays a video from your library.',
+    title: 'Player', intro: 'Plays a video from Media.',
     sections: [
       ['Controls', 'OK pauses and plays; left and right skip back and forward; up and down show the controls. Subtitles chooses a subtitle track.'],
       ['Leaving', 'Back returns to the title’s page; the place is saved for Continue watching.'],
@@ -106,7 +106,7 @@ const PAGES = {
 const SETTINGS = {
   profiles: ['Profiles', 'Add, edit and remove profiles. Each has its own movie and TV rating limits, services and an optional PIN.'],
   parental: ['Parental controls', 'The settings PIN protects all settings, unlocks single titles above a profile’s limit, and locks games. Mature titles asks for the PIN on every profile.'],
-  library: ['Library', 'The folders Belvedere looks in for your videos, and how files should be named.'],
+  library: ['Media', 'The folders Belvedere looks in for your videos, and how files should be named.'],
   services: ['Services', 'Sign in and out of streaming services, and choose which ones each profile sees.'],
   catalog: ['Catalog', 'The TMDB key that supplies titles, artwork and “where to watch”, and your country.'],
   streaming: ['Streaming', 'The ad cover (black screen while ads play), music during ad breaks, opening titles straight into playback, YouTube quality, ad reduction, and watching services from another country.'],

@@ -1,7 +1,7 @@
 // Quick buttons that act on a title: Save to My List (F6 / RB by default) and
 // Hide title (F9 / Y). Each works on the selected card, or on the title whose
 // page is open. Hidden titles leave Home, Discover and Search; Settings →
-// Hidden titles restores them. The Discs and Library tabs still list
+// Hidden titles restores them. The Discs and Media tabs still list
 // everything you own.
 import { state, hideFromFeed, isHidden, toggleWatchlist } from './state.js';
 import { h } from './dom.js';

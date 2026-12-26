@@ -72,8 +72,26 @@ function hide() {
   shown = false;
 }
 
+// A streaming service's window is open: the covers are put up as it opens (while
+// its page loads) and then left exactly as they are until it closes. A window
+// appearing or going on another screen while a video plays can make Windows
+// redraw the video's screen (a black blink), so nothing changes then.
+let serviceWas = false;
+const serviceOpen = () => {
+  const services = require('./services');
+  return BrowserWindow.getAllWindows().some(w => !w.isDestroyed() && w.isVisible() && services.serviceIdOf(w.webContents));
+};
+
 function tick() {
   const p = prefs();
+  const svc = serviceOpen();
+  if (svc) {
+    if (!serviceWas && p.coverOthers && !shown) show();
+    serviceWas = true;
+    lastCursor = screen.getCursorScreenPoint();
+    return;
+  }
+  if (serviceWas) { serviceWas = false; lastMove = Date.now(); } // back in Belvedere: counted from now
   if (!p.coverOthers || !belvedereUp()) { hide(); return; }
   const now = Date.now();
   const c = screen.getCursorScreenPoint();

@@ -347,7 +347,9 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   const viaHome = !url && !direct && item && deeplinks.typesSearch(id);
   const target = url || direct || (title && !viaHome ? svc.search + encodeURIComponent(title) : svc.home);
   playback = openWindow(id, target, { fullscreen: true, parent });
-  const flusher = setInterval(() => flush(id), 60 * 1000); // services refresh their login while open
+  // The login is written to disk when the window closes or is left (not on a
+  // timer: writing during playback was the one thing Belvedere did every minute).
+  playback.on('blur', () => flush(id));
   const pwc = playback.webContents;
   // Opening a title: a loading screen covers the trip through the service's pages.
   const loading = item && !url ? loader.cover(playback, { title: item.title, service: svc.name, color: svc.color }) : null;
@@ -380,7 +382,7 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
     wc.on('did-navigate', guard);
   }
   playback.on('closed', () => {
-    playback = null; clearInterval(flusher); flush(id);
+    playback = null; flush(id);
     // Hand the keyboard and controller back to Belvedere's own page.
     if (parent && !parent.isDestroyed()) { parent.show(); parent.focus(); parent.webContents.focus(); }
   });

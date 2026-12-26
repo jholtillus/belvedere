@@ -28,6 +28,11 @@ let widevine = 'unknown'; // ready | unavailable | missing (not the castlabs bui
   const off = app.commandLine.getSwitchValue('disable-features');
   app.commandLine.appendSwitch('disable-features', [off, 'CalculateNativeWinOcclusion'].filter(Boolean).join(','));
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+  // Video is drawn through Chromium's own compositor, not handed to a Windows
+  // hardware overlay: an overlay can blank (a black blink) or stop updating when
+  // Windows changes how the screen is put together, as when a window appears on
+  // another screen.
+  app.commandLine.appendSwitch('disable-direct-composition-video-overlays');
 }
 
 // One Belvedere at a time: a second launch (e.g. a desktop shortcut pressed twice) focuses the first.
@@ -108,11 +113,16 @@ function createWindow() {
     app.__belvedereCrashLog = true;
     // The graphics card and how video is decoded, for the log. ('basic': the
     // complete report starts a separate process to collect it.)
-    app.getGPUInfo('basic').then(g => {
+    // Read once the graphics process is up (10 s), and again whenever it changes.
+    let lastGraphics = '';
+    const graphics = why => app.getGPUInfo('basic').then(g => {
       const dev = (g.gpuDevice || []).find(d => d.active) || (g.gpuDevice || [])[0] || {};
       const st = app.getGPUFeatureStatus();
-      log.info(`Graphics: ${dev.deviceString || `${(dev.vendorId || 0).toString(16)}:${(dev.deviceId || 0).toString(16)}`} driver ${dev.driverVersion || '?'}; video decode ${st.video_decode}, compositing ${st.gpu_compositing}`);
+      const line = `${dev.deviceString || `${(dev.vendorId || 0).toString(16)}:${(dev.deviceId || 0).toString(16)}`} driver ${dev.driverVersion || '?'}; video decode ${st.video_decode}, compositing ${st.gpu_compositing}`;
+      if (line !== lastGraphics) { lastGraphics = line; log.info(`Graphics${why}: ${line}`); }
     }).catch(e => log.warn(`Graphics: not read (${e.message})`));
+    setTimeout(() => graphics(''), 10000);
+    app.on('gpu-info-update', () => { if (process.uptime() > 15) graphics(' changed'); });
     app.on('child-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') log.error(`${d.type} process gone: ${d.reason}${d.exitCode != null ? ` (${d.exitCode})` : ''}${d.name ? ` ${d.name}` : ''}`); });
     app.on('render-process-gone', (_e, wc, d) => { if (wc !== win.webContents && d.reason !== 'clean-exit') { log.error(`Service page gone: ${d.reason} (${(() => { try { return new URL(wc.getURL()).hostname; } catch { return '?'; } })()})`); if (!wc.isDestroyed()) wc.reload(); } });
   }

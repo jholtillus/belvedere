@@ -57,6 +57,23 @@ function googleSignInHeaders(details, cb) {
 }
 const byId = id => SERVICES.find(s => s.id === id);
 
+// YouTube's video requests that fail or are refused, for the log (at most one
+// line every 10 s): a refusal about a minute into every video means YouTube's
+// servers stopped sending it.
+function watchVideoRequests(ses) {
+  let last = 0, count = 0;
+  const note = what => {
+    count++;
+    const now = Date.now();
+    if (now - last < 10000) return;
+    log.warn(`youtube: video request ${what}${count > 1 ? ` (${count} since the last note)` : ''}`);
+    last = now; count = 0;
+  };
+  const urls = ['*://*.googlevideo.com/*', '*://*.youtube.com/youtubei/*'];
+  ses.webRequest.onCompleted({ urls }, d => { if (d.statusCode >= 400) note(`refused: ${d.statusCode} ${new URL(d.url).hostname}${new URL(d.url).pathname.slice(0, 40)}`); });
+  ses.webRequest.onErrorOccurred({ urls }, d => { if (d.error !== 'net::ERR_ABORTED') note(`failed: ${d.error} ${new URL(d.url).hostname}`); });
+}
+
 function sessionFor(id) {
   const ses = session.fromPartition(`persist:svc-${id}`);
   if (!prepared.has(id)) {
@@ -66,6 +83,7 @@ function sessionFor(id) {
     // Many services reject the Electron user agent; present as desktop Chrome.
     ses.setUserAgent(ses.getUserAgent().replace(/\s?Electron\/\S+/, '').replace(/\s?belvedere\/\S+/i, ''));
     ses.webRequest.onBeforeSendHeaders({ urls: GOOGLE_SIGN_IN }, googleSignInHeaders);
+    if (id === 'youtube') watchVideoRequests(ses);
   }
   return ses;
 }

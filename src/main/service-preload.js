@@ -58,31 +58,10 @@ if (IS_YOUTUBE) {
   } catch { /* older Electron */ }
 }
 
-// ---- YouTube: no AV1 ----
-// YouTube serves 4K as AV1 where it can. AV1 decoding at 4K turns the picture
-// black and stalls playback after a few minutes on some graphics drivers, so the
-// player is told AV1 isn't available and uses VP9, which also does 4K.
-if (IS_YOUTUBE) {
-  try {
-    contextBridge.executeInMainWorld({
-      func: () => {
-        const av1 = t => /av01|av1/i.test(String(t));
-        for (const MS of [window.MediaSource, window.ManagedMediaSource].filter(Boolean)) {
-          const orig = MS.isTypeSupported;
-          if (typeof orig !== 'function') continue;
-          MS.isTypeSupported = function isTypeSupported(t) { return av1(t) ? false : orig.call(this, t); };
-        }
-        const canPlay = HTMLMediaElement.prototype.canPlayType;
-        HTMLMediaElement.prototype.canPlayType = function canPlayType(t) { return av1(t) ? '' : canPlay.call(this, t); };
-        if (navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo) {
-          const info = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
-          navigator.mediaCapabilities.decodingInfo = cfg => (cfg && cfg.video && av1(cfg.video.contentType)
-            ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false }) : info(cfg));
-        }
-      }
-    });
-  } catch { /* older Electron */ }
-}
+// YouTube's page is left as the browser made it: none of its built-in
+// functions are replaced. YouTube checks that the player runs in an unaltered
+// browser, and when the check fails its servers stop sending video after about
+// a minute (the picture stops or goes black, the page looks fine).
 
 // ---- YouTube: highest quality (Settings → Streaming) ----
 // Automatic, or held at 1440p or 1080p, which are far lighter to decode than 4K.
@@ -587,6 +566,18 @@ if (IS_YOUTUBE) try { navigator.mediaDevices.addEventListener('devicechange', ()
 window.addEventListener('mousedown', () => { ytStall.lastPress = Date.now(); }, true);
 // Pictures drawn so far: when the count moves, a new picture was drawn (read
 // every two seconds by the watchdog, rather than a callback for every frame).
+// Seconds of video buffered beyond the current point.
+function ytAhead(v) {
+  try { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.5 && v.buffered.end(i) >= v.currentTime) return Math.round((v.buffered.end(i) - v.currentTime) * 10) / 10; } catch { /* none */ }
+  return 0;
+}
+// YouTube's own error message over the player, if it shows one.
+function ytError() {
+  const e = document.querySelector('#movie_player .ytp-error, #movie_player .ytp-error-content-wrap-reason');
+  const t = e && e.getClientRects().length ? clean(e.textContent).slice(0, 120) : '';
+  return t ? `, player says: "${t}"` : '';
+}
+
 function ytFrames(v, now) {
   let n = -1;
   try { n = v.getVideoPlaybackQuality().totalVideoFrames; } catch { return; }
@@ -622,8 +613,23 @@ function ytWatchdog() {
         }
       });
       v.addEventListener('play', () => { if (ytStall.unasked) { ytLog(`playing again (${ytInfo(v)})`); } ytStall.unasked = null; });
+      // The player waiting for data, or its data taken away: noted (once each 5 s).
+      let evAt = 0;
+      for (const ev of ['waiting', 'stalled', 'emptied', 'abort']) v.addEventListener(ev, () => {
+        if (Date.now() - evAt < 5000) return;
+        evAt = Date.now();
+        ytLog(`${ev} (${ytInfo(v)}, ${ytAhead(v)} s buffered ahead${ytError()})`);
+      });
+      ytStall.watchFrom = Date.now();
+      v.addEventListener('loadedmetadata', () => { ytStall.watchFrom = Date.now(); ytStall.traceAt = 0; }); // the next video in the same page
     }
     const now = Date.now();
+    // The first two minutes of each video, every 10 s: where it is, how much is
+    // buffered ahead and what the player says (the dropout comes in that time).
+    if (ytStall.watchFrom && now - ytStall.watchFrom < 125000 && now - (ytStall.traceAt || 0) >= 10000) {
+      ytStall.traceAt = now;
+      ytLog(`at ${Math.round((now - ytStall.watchFrom) / 1000)} s: ${v.paused ? 'paused' : 'playing'}, ${ytInfo(v)}, ${ytAhead(v)} s buffered ahead${ytError()}`);
+    }
     // An ad that never ends (the player stuck showing it): reopened where the video was.
     const ad = ytAdOn(player);
     if (ad) { if (!ytStall.adSince) ytStall.adSince = now; else if (now - ytStall.adSince > 90000) { ytStall.adSince = 0; ytReload(ytStall.content, 'ad did not end'); } ytStall.time = -1; return; }

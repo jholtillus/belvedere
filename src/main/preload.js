@@ -56,7 +56,8 @@ contextBridge.exposeInMainWorld('belvedere', {
   youtube: {
     channels: () => call('yt:channels'), add: link => call('yt:add', link), remove: id => call('yt:remove', id),
     setKids: (id, on) => call('yt:setKids', id, on), move: (id, by) => call('yt:move', id, by),
-    feeds: opts => call('yt:feeds', opts), later: () => call('yt:later'), toggleLater: item => call('yt:toggleLater', item)
+    feeds: opts => call('yt:feeds', opts), later: () => call('yt:later'), toggleLater: item => call('yt:toggleLater', item),
+    setTags: (id, tags) => call('yt:setTags', id, tags), watched: channelId => call('yt:watched', channelId), watchCounts: () => call('yt:watchCounts')
   },
   titles: { fix: (target, pick) => call('titles:fix', target, pick), fixes: () => call('titles:fixes') },
   games: {

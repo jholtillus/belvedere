@@ -50,10 +50,12 @@ const PAGES = {
       ['Changing', 'Edit disc on a disc’s page corrects its title, format or location.'], MOVE]
   },
   youtube: {
-    title: 'YouTube', intro: 'The latest videos from the channels you follow, newest first.',
+    title: 'YouTube', intro: 'The latest videos from the channels you follow, each channel newest first.',
     sections: [
       ['Watching', 'Choose a video to play it on YouTube, full screen. Videos from the last 30 days are marked New.'],
       ['Watch later', 'Save a video to watch later; saved videos stay even if their channel is removed.'],
+      ['Order', 'Your order is the order in Settings. Latest upload puts the channels with the newest videos first. Favorites puts the channels this profile watches most first. Random shuffles them; press it again for a new shuffle.'],
+      ['Tags', 'Tags on a channel row gives it tags of your own (such as Science or Cooking); the settings PIN is asked when settings are locked. Choose tags at the top to show only channels with any of them; choose none to see every channel.'],
       ['Channels', 'Add channels opens Settings → YouTube channels. Kids profiles see only the channels marked for them. Refresh looks for new videos.'],
       ['If a video stops', 'Belvedere plays it again by itself, or reopens it where it stopped. If 4K videos keep stopping, set Settings → Streaming → YouTube quality to 1440p.'], MOVE]
   },

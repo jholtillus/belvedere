@@ -24,7 +24,8 @@ const DEFAULTS = {
   physical: { seeded: false, items: [] }, // DVDs, Blu-rays and 4K discs (see physical.js)
   hidden: {},                    // { [profileId]: [item, …] } titles hidden from the home page
   youtube: { channels: [] },     // trusted YouTube channels (see youtube.js)
-  youtubeLater: {},              // { [profileId]: [video, …] } the YouTube tab's Watch later list
+  youtubeLater: {},
+  youtubeWatch: {},              // { [profileId]: { [channelId]: { n, last } } } videos played from each channel (Favorites order)              // { [profileId]: [video, …] } the YouTube tab's Watch later list
   games: { root: 'C:\\emulation', modes: {}, igdb: { clientId: '', clientSecret: '' } }, // emulators and games (see games.js)
   gameMeta: {},                  // { [game id]: IGDB match } (see games.js)
   titleFixes: {},                // { 'max|movie:123': { type, tmdbId } } a service's card matched by hand to another title

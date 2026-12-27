@@ -337,6 +337,12 @@
 .yt-row .row-head { align-items: center; }
 .yt-avatar { width: 2.25rem; height: 2.25rem; border-radius: 50%; object-fit: cover; flex: none; background: var(--surface-2); box-shadow: 0 0 0 1px var(--hairline); }
 .yt-note { color: var(--text-3); margin-top: var(--s-5); }
+/* Order and tag chips above the channels */
+.yt-bar { display: flex; flex-direction: column; gap: var(--s-3); margin: var(--s-2) 0 var(--s-5); }
+.yt-bar-row { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.yt-bar-label { color: var(--text-3); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; min-width: 4.5rem; }
+.yt-tag { font-size: 0.78rem; color: var(--text-2); border: 1px solid var(--hairline-strong); border-radius: 999px; padding: 0.1rem 0.6rem; }
+.yt-tags-btn { margin-left: var(--s-2); }
 .yt-later-slot { display: none; }
 .yt-channel-row .yt-avatar { width: 2.75rem; height: 2.75rem; }
 .genre-match { margin-bottom: var(--s-3); }

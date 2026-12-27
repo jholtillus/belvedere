@@ -228,17 +228,21 @@ export function createMock() {
       const D = 864e5, now = Date.now();
       let channels = [
         { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Crash Course', handle: '@crashcourse', avatar: null, kids: false },
-        { id: 'UCbbbbbbbbbbbbbbbbbbbbbb', name: 'Smarter Every Day', handle: '@smartereveryday', avatar: null, kids: true }
+        { id: 'UCbbbbbbbbbbbbbbbbbbbbbb', name: 'Smarter Every Day', handle: '@smartereveryday', avatar: null, kids: true, tags: ['Science'] },
+        { id: 'UCdddddddddddddddddddddd', name: 'Woodworking Weekly', handle: '@woodworking', avatar: null, kids: false, tags: ['Hobbies'] }
       ];
-      let later = [];
+      let later = [], watch = {};
+      const lag = c => ({ a: 5, b: 0, d: 2 })[c.id[2]] || 0;
       const vids = c => Array.from({ length: 9 }, (_, i) => ({ id: `yt-${c.id.slice(2, 8)}${String(i).padStart(5, '0')}`, source: 'youtube', videoId: `${c.id.slice(2, 8)}${String(i).padStart(5, '0')}`,
         title: `${c.name}: episode ${20 - i} — a longer video title to see how two lines wrap`, channelId: c.id, channelName: c.name,
-        published: now - (i * 9 + 1) * D, duration: 300 + i * 437, thumb: '', url: 'https://www.youtube.com/watch?v=x', isNew: i * 9 + 1 <= 30 }));
+        published: now - (i * 9 + 1 + lag(c)) * D, duration: 300 + i * 437, thumb: '', url: 'https://www.youtube.com/watch?v=x', isNew: i * 9 + 1 <= 30 }));
       return {
         channels: () => wait(channels), add: link => /youtube\.com|^@/.test(link) ? wait(channels = [...channels, { id: 'UCcccccccccccccccccccccc', name: 'New Channel', handle: link, avatar: null, kids: false }]) : Promise.reject(Object.assign(new Error('YT_LINK_BAD'), { code: 'YT_LINK_BAD' })),
         remove: id => wait(channels = channels.filter(c => c.id !== id)), setKids: (id, on) => wait(channels = channels.map(c => c.id === id ? { ...c, kids: on } : c)),
         move: (id, by) => { const i = channels.findIndex(c => c.id === id); const a = [...channels]; [a[i], a[i + by]] = [a[i + by], a[i]]; return wait(channels = a); },
         feeds: () => wait(channels.map(c => ({ channel: c, videos: vids(c), error: null })), 400),
+        setTags: (id, tags) => wait(channels = channels.map(c => c.id === id ? { ...c, tags } : c)),
+        watched: id => { watch[id] = { n: ((watch[id] || {}).n || 0) + 1, last: Date.now() }; return wait(true); }, watchCounts: () => wait({ ...watch }),
         later: () => wait(later), toggleLater: item => wait(later = later.some(i => i.id === item.id) ? later.filter(i => i.id !== item.id) : [item, ...later])
       };
     })(),

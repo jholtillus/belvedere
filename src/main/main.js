@@ -445,6 +445,9 @@ function registerIpc() {
   handle('yt:setKids', (id, on) => { requireAdmin(); return youtube.setKids(id, on); });
   handle('yt:move', (id, by) => { requireAdmin(); return youtube.move(id, by === -1 ? -1 : 1); });
   handle('yt:feeds', opts => youtube.feeds(activeProfile(), opts || {}));
+  handle('yt:setTags', (id, tags) => { requireAdmin(); return youtube.setTags(String(id), tags); });
+  handle('yt:watched', channelId => youtube.watched(store.get('activeProfileId'), channelId));
+  handle('yt:watchCounts', () => youtube.watchCounts(store.get('activeProfileId')));
   handle('yt:later', () => youtube.later(store.get('activeProfileId')));
   handle('yt:toggleLater', item => youtube.toggleLater(store.get('activeProfileId'), item));
 

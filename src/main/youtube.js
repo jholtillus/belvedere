@@ -179,6 +179,26 @@ async function feeds(profile, { refresh = false } = {}) {
   }));
 }
 
+// ---------- Tags (custom, per channel; shared by every profile) ----------
+const cleanTag = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+function setTags(id, tags) {
+  const next = [...new Set((Array.isArray(tags) ? tags : []).map(cleanTag).filter(Boolean))].slice(0, 12);
+  save(list().map(c => (c.id === id ? { ...c, tags: next } : c)));
+  return list();
+}
+
+// ---------- Favorites: how often each profile watches each channel ----------
+function watched(pid, channelId) {
+  if (!pid || !/^UC[\w-]{22}$/.test(String(channelId))) return;
+  store.update('youtubeWatch', all => {
+    const mine = { ...((all || {})[pid] || {}) };
+    const was = mine[channelId] || { n: 0, last: 0 };
+    mine[channelId] = { n: was.n + 1, last: Date.now() };
+    return { ...(all || {}), [pid]: mine };
+  });
+}
+const watchCounts = pid => ((store.get('youtubeWatch') || {})[pid]) || {};
+
 // ---------- Watch later (per profile, apart from My List) ----------
 const KEEP = ['id', 'source', 'videoId', 'title', 'channelId', 'channelName', 'published', 'thumb', 'url', 'short', 'duration'];
 function later(pid) { return ((store.get('youtubeLater') || {})[pid]) || []; }
@@ -194,4 +214,4 @@ function toggleLater(pid, item) {
   return later(pid);
 }
 
-module.exports = { clock, channelUrl, lookup, list, add, remove, setKids, move, feeds, later, toggleLater, parseFeed, parseVideosPage, ago };
+module.exports = { clock, channelUrl, lookup, list, add, remove, setKids, move, feeds, later, toggleLater, setTags, watched, watchCounts, parseFeed, parseVideosPage, ago };

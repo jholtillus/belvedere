@@ -89,7 +89,11 @@ function sessionFor(id) {
     ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
     // Many services reject the Electron user agent; present as desktop Chrome.
     // As Chrome itself sends it: the major version only ("Chrome/142.0.0.0").
-    ses.setUserAgent(ses.getUserAgent().replace(/\s?Electron\/\S+/, '').replace(/\s?belvedere\/\S+/i, '').replace(/Chrome\/(\d+)[\d.]*/, 'Chrome/$1.0.0.0'));
+    // YouTube keeps the browser's own identity (only Belvedere's name taken
+    // out): its player check compares the user agent with the browser's client
+    // hints, and refuses the video stream when they disagree.
+    const own = ses.getUserAgent().replace(/\s?belvedere\/\S+/i, '');
+    ses.setUserAgent(id === 'youtube' ? own : own.replace(/\s?Electron\/\S+/, '').replace(/Chrome\/(\d+)[\d.]*/, 'Chrome/$1.0.0.0'));
     ses.webRequest.onBeforeSendHeaders({ urls: GOOGLE_SIGN_IN }, googleSignInHeaders);
     if (id === 'youtube') watchVideoRequests(ses);
   }

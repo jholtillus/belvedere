@@ -583,6 +583,24 @@ function ytFrames(v, now) {
   try { n = v.getVideoPlaybackQuality().totalVideoFrames; } catch { return; }
   if (n !== ytStall.frames) { ytStall.frames = n; ytStall.frameAt = now; }
 }
+// YouTube stopped sending the video: loaded again inside the player where it
+// was (the page, and full screen, stay). Reopens the page if that doesn't
+// bring the picture back within 10 seconds.
+let ytResumed = 0;
+function ytResume(at) {
+  const id = new URLSearchParams(location.search).get('v');
+  if (!id) return;
+  if (Date.now() - ytResumed < 10000) return;
+  if (ytResumed && Date.now() - ytResumed < 25000) { ytResumed = 0; ytReload(at, 'YouTube stopped sending the video', 12); return; }
+  ytResumed = Date.now();
+  ytLog(`resumed in the player (YouTube stopped sending the video) at ${Math.round(at)} s`);
+  try {
+    contextBridge.executeInMainWorld({
+      func: (vid, t) => { const p = document.getElementById('movie_player'); if (p && typeof p.loadVideoById === 'function') p.loadVideoById({ videoId: vid, startSeconds: t }); else location.replace(`/watch?v=${encodeURIComponent(vid)}&t=${Math.floor(t)}s`); },
+      args: [id, Math.max(0, at - 1)]
+    });
+  } catch { ytReload(at, 'YouTube stopped sending the video', 12); }
+}
 function ytReload(at, why, most = 3) {
   const now = Date.now();
   const key = '__belvedere_yt_reloads';
@@ -626,7 +644,7 @@ function ytWatchdog() {
     const now = Date.now();
     // YouTube stopped sending the video ("Something went wrong"): opened again
     // where it was, which plays on (up to 12 times in ten minutes).
-    if (ytError() && v.readyState === 0 && ytStall.content > 0) { const at = ytStall.content; ytStall.content = 0; ytReload(at, 'YouTube stopped sending the video', 12); return; }
+    if (ytError() && v.readyState === 0 && ytStall.content > 0) { const at = ytStall.content; ytResume(at); if (!ytResumed) ytStall.content = 0; return; }
     // The first two minutes of each video, every 10 s: where it is, how much is
     // buffered ahead and what the player says (the dropout comes in that time).
     if (ytStall.watchFrom && now - ytStall.watchFrom < 125000 && now - (ytStall.traceAt || 0) >= 10000) {

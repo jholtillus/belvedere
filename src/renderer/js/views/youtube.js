@@ -8,7 +8,7 @@
 import { h, btn, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
-import { state, inWatchlist, isHidden, serviceById } from '../core/state.js';
+import { state, inWatchlist, isHidden } from '../core/state.js';
 import { registerCard, listedMark } from '../components/card.js';
 import { openService } from './services.js';
 import { choice, chip } from '../components/controls.js';
@@ -143,7 +143,6 @@ function channelRow({ channel, videos, error }, onTags) {
 }
 
 export async function render(el) {
-  const svc = serviceById('youtube');
   const blocked = state.profile && (state.profile.blockedServices || []).includes('youtube');
   const refresh = btn('Refresh', { cls: 'ghost', icon: icon('refresh'), onClick: () => paint(true) });
   const body = h('div');
@@ -187,7 +186,7 @@ export async function render(el) {
     const sorts = choice(SORTS, prefs.sort, v => { if (v === 'random') reshuffle(); prefs.sort = v; savePrefs(prefs); paintRows(); });
     const tagSet = tags.length ? h('div.chip-set', { 'data-nav-group': '' },
       ...tags.map(t => chip(t, prefs.tags.includes(t), on => { prefs.tags = on ? [...prefs.tags, t] : prefs.tags.filter(x => x !== t); savePrefs(prefs); paintRows(); }))) : null;
-    bar.replaceChildren(h('div.yt-bar-row', h('span.yt-bar-label', 'Order'), sorts), tagSet ? h('div.yt-bar-row', h('span.yt-bar-label', 'Tags'), tagSet) : null);
+    bar.replaceChildren(...[h('div.yt-bar-row', h('span.yt-bar-label', 'Order'), sorts), tagSet && h('div.yt-bar-row', h('span.yt-bar-label', 'Tags'), tagSet)].filter(Boolean));
     paintRows();
   }
   function paintRows() {
@@ -196,7 +195,6 @@ export async function render(el) {
     const onTags = kids ? null : ch => editTags(ch, feedsNow.flatMap(f => f.channel.tags || []), () => paint());
     const list = ordered(shown, prefs.sort, counts).map(f => channelRow(f, onTags)).filter(Boolean);
     body.replaceChildren(laterEl, ...(list.length ? list : [h('div.empty', icon('play'), h('h3', 'No channels with those tags'), h('p', 'Choose other tags above, or none to see every channel.'))]));
-    if (svc && !svc.signedIn) body.prepend(h('p.yt-note', 'Not signed in to YouTube: videos play, but without your account (Premium, history).'));
     if (was && was.isConnected) focus.focus(was, { scroll: false });
   }
   await paint();

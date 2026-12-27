@@ -583,11 +583,11 @@ function ytFrames(v, now) {
   try { n = v.getVideoPlaybackQuality().totalVideoFrames; } catch { return; }
   if (n !== ytStall.frames) { ytStall.frames = n; ytStall.frameAt = now; }
 }
-function ytReload(at, why) {
+function ytReload(at, why, most = 3) {
   const now = Date.now();
   const key = '__belvedere_yt_reloads';
   const recent = JSON.parse(sessionStorage.getItem(key) || '[]').filter(t => now - t < 10 * 60 * 1000);
-  if (recent.length >= 3) { if (!ytStall.gaveUp) { ytStall.gaveUp = true; ytLog(`not reopened (${why}): three times already in ten minutes`); } return; }
+  if (recent.length >= most) { if (!ytStall.gaveUp) { ytStall.gaveUp = true; ytLog(`not reopened (${why}): ${most} times already in ten minutes`); } return; }
   const id = new URLSearchParams(location.search).get('v');
   if (!id) return;
   sessionStorage.setItem(key, JSON.stringify([...recent, now]));
@@ -624,6 +624,9 @@ function ytWatchdog() {
       v.addEventListener('loadedmetadata', () => { ytStall.watchFrom = Date.now(); ytStall.traceAt = 0; }); // the next video in the same page
     }
     const now = Date.now();
+    // YouTube stopped sending the video ("Something went wrong"): opened again
+    // where it was, which plays on (up to 12 times in ten minutes).
+    if (ytError() && v.readyState === 0 && ytStall.content > 0) { const at = ytStall.content; ytStall.content = 0; ytReload(at, 'YouTube stopped sending the video', 12); return; }
     // The first two minutes of each video, every 10 s: where it is, how much is
     // buffered ahead and what the player says (the dropout comes in that time).
     if (ytStall.watchFrom && now - ytStall.watchFrom < 125000 && now - (ytStall.traceAt || 0) >= 10000) {

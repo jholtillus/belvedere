@@ -50,6 +50,13 @@ const prepared = new Set();
 const GOOGLE_SIGN_IN = ['https://accounts.google.com/*', 'https://accounts.youtube.com/*'];
 const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0';
 function googleSignInHeaders(details, cb) {
+  // Only for the sign-in window itself. YouTube's player also calls
+  // accounts.youtube.com in the background while a video plays; those requests
+  // stay as the browser made them (a different browser identity mid-video makes
+  // Google refuse the video).
+  let page = '';
+  try { page = details.webContents ? details.webContents.getURL() : ''; } catch { /* closing */ }
+  if (!/^https:\/\/accounts\.(google|youtube)\.com\//.test(page)) { cb({}); return; }
   const headers = {};
   for (const [k, v] of Object.entries(details.requestHeaders)) if (!/^sec-ch-ua/i.test(k)) headers[k] = v;
   headers['User-Agent'] = FIREFOX_UA;
@@ -81,7 +88,8 @@ function sessionFor(id) {
     ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
     ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
     // Many services reject the Electron user agent; present as desktop Chrome.
-    ses.setUserAgent(ses.getUserAgent().replace(/\s?Electron\/\S+/, '').replace(/\s?belvedere\/\S+/i, ''));
+    // As Chrome itself sends it: the major version only ("Chrome/142.0.0.0").
+    ses.setUserAgent(ses.getUserAgent().replace(/\s?Electron\/\S+/, '').replace(/\s?belvedere\/\S+/i, '').replace(/Chrome\/(\d+)[\d.]*/, 'Chrome/$1.0.0.0'));
     ses.webRequest.onBeforeSendHeaders({ urls: GOOGLE_SIGN_IN }, googleSignInHeaders);
     if (id === 'youtube') watchVideoRequests(ses);
   }

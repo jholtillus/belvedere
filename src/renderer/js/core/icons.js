@@ -58,13 +58,13 @@ export function icon(name, cls = '') {
   return span.firstChild;
 }
 
-// Belvedere's mark: the arched iron-and-glass canopy of an old cinema entrance.
-const FAN = '<path d="M3 24a13 13 0 0 1 26 0"/><path d="M8 24a8 8 0 0 1 16 0"/>'
-  + '<path d="M22.93 20l4.33-2.5M20 17.07l2.5-4.33M16 16v-5M12 17.07l-2.5-4.33M9.07 20l-4.33-2.5"/><path d="M1.5 24h29"/>';
+// Belvedere's mark: an Art Deco cinema canopy. A rising sun with nine rays
+// under the arch, a diamond finial, and a stepped base.
+const FAN = '<path d="M3 24a17 17 0 0 1 34 0"/><path d="M14.5 24a5.5 5.5 0 0 1 11 0z" fill="currentColor"/><path d="M12.91 22.75L6.02 21.53M13.76 20.40L7.70 16.90M15.37 18.48L10.87 13.12M17.54 17.23L15.14 10.66M20.00 16.80L20.00 9.80M22.46 17.23L24.86 10.66M24.63 18.48L29.13 13.12M26.24 20.40L32.30 16.90M27.09 22.75L33.98 21.53"/><path d="M20 2.6l1.6 2.1-1.6 2.1-1.6-2.1z" fill="currentColor" stroke="none"/><path d="M0.8 24h38.4M5 26.6h30M10 29.2h20"/>';
 
 export function brandMark(cls = 'brand-mark') {
   const span = document.createElement('span');
-  span.innerHTML = `<svg viewBox="0 0 32 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" class="${cls}">${FAN}</svg>`;
+  span.innerHTML = `<svg viewBox="0 0 40 31" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="${cls}">${FAN}</svg>`;
   return span.firstChild;
 }
 

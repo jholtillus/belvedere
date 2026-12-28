@@ -1,3 +1,10 @@
+/* The Belvedere logo only (letters of the name): Fonseca Bold. */
+@font-face {
+  font-family: "Fonseca Logo";
+  src: url("../fonts/fonseca-bold-logo.woff2") format("woff2");
+  font-weight: 700;
+  font-display: block;
+}
 @font-face {
   font-family: "Inter Var";
   src: url("../fonts/inter-var.woff2") format("woff2");

@@ -49,7 +49,7 @@ let settings = { remote: { keymap: null, device: null }, display: { startFullscr
 let setupDone = new URLSearchParams(location.search).has('setup') ? false : true;
 let watchlist = [];
 let parental = { hasAdminPin: true, unlocked: !/[?&]locked/.test(location.search), matureGate: true }; // ?locked starts with Settings locked
-const wait = (v, ms = 120) => new Promise(r => setTimeout(() => r(structuredClone(v)), ms));
+const wait = (v, ms = 120) => new Promise(r => setTimeout(() => r(structuredClone(v)), Math.max(ms, window.__slow || 0))); // __slow: a slower preview, to see loading screens
 const fail = code => { const e = new Error(code); e.code = code; return Promise.reject(e); };
 
 const fixStore = {};
@@ -260,6 +260,8 @@ export function createMock() {
       onStatus: fn => { const t = setTimeout(() => fn({ state: 'available', version: '0.1.0', available: { version: '0.2.0' } }), 1500); return () => clearTimeout(t); }
     },
     app: {
+      report: (kind, text) => { (window.__reports ||= []).unshift({ at: new Date().toISOString(), kind: { bug: 'Bug', feature: 'Feature', polish: 'Polish' }[kind], where: '', text }); return wait(true); },
+      reports: () => wait((window.__reports || []).slice(0, 10)), perf: () => {},
       toggleFullscreen: () => wait(true), quit: () => wait(true), minimize: () => wait(true), sleepPc: () => wait(true), openLogs: () => wait(true),
       openExternal: url => { window.open(url, '_blank'); return wait(true); }, getStartup: () => wait(false), setStartup: on => wait(on),
       info: () => wait({ version: '0.2.0', platform: 'win32', electron: '45.5.0', widevine: 'ready', packaged: true, dataDir: 'C:\\Users\\you\\AppData\\Roaming\\Belvedere' })

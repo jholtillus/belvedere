@@ -4,6 +4,7 @@ import { icon, brandMark } from './core/icons.js';
 import { api } from './core/bridge.js';
 import { state, boot, refreshWatchlist, refreshPhysical } from './core/state.js';
 import * as router from './core/router.js';
+import * as perf from './core/perf.js';
 import * as input from './core/input.js';
 import * as focus from './core/focus.js';
 import { hideSelected, saveSelected } from './core/titles.js';
@@ -90,6 +91,7 @@ async function start() {
   const viewEl = h('main.view');
   const app = h('div.app', topbar(), viewEl, helpButton('help-float'));
   document.body.replaceChildren(app);
+  perf.start();
   router.init(viewEl);
   for (const [name, view] of Object.entries({ profiles, home, discover, library, physical, youtube, games, game, services, search, details, player, settings, setup })) router.register(name, view);
   padmode.load();

@@ -4,6 +4,8 @@ const fs = require('fs/promises');
 const { execFile } = require('child_process');
 const { app, BrowserWindow, ipcMain, dialog, protocol, shell, powerSaveBlocker, components, session } = require('electron');
 const log = require('./logger');
+const perf = require('./perf');
+const { performance } = require('perf_hooks');
 const store = require('./store');
 const services = require('./services');
 const library = require('./library');
@@ -96,7 +98,7 @@ function createWindow() {
   });
   win.once('ready-to-show', () => {
     // Placed again before showing: the first placement can be scaled for the wrong screen.
-    displays.moveTo(win, screenFor, startFullscreen && !isDev).then(() => win.show());
+    displays.moveTo(win, screenFor, startFullscreen && !isDev).then(() => { win.show(); perf.mark('window shown'); });
   });
   displays.watch(() => win);
   // Its helper windows (the notice) would otherwise keep Belvedere running once it is closed.
@@ -141,16 +143,21 @@ function createWindow() {
 
 function handle(channel, fn) {
   ipcMain.handle(channel, async (_e, ...args) => {
+    const t0 = performance.now();
     try { return { ok: true, data: await fn(...args) }; }
     catch (err) {
       const code = String(err.code || err.message);
       if (!['ADMIN_LOCKED', 'BAD_PIN', 'PIN_COOLDOWN', 'TMDB_KEY_MISSING', 'NOT_WIREGUARD'].includes(code) && !code.startsWith('REGION_')) log.warn(`${channel}: ${err.message}`);
       return { ok: false, error: err.code || err.message };
     }
+    finally { if (!WAITS_ON_PERSON.test(channel)) perf.call(channel, performance.now() - t0); }
   });
 }
+// Calls that wait on a person (a dialog, a game, a sign-in) or a download are not timed.
+const WAITS_ON_PERSON = /choose|pick|launch|open|login|signIn|backup|restore|import|export|update|install|download|test|where|tunnel/i;
 
 function registerIpc() {
+  ipcMain.on('perf:screen', (_e, report) => perf.fromScreen(report));
   // Profiles & parental controls
   handle('profiles:list', () => store.get('profiles').map(publicProfile));
   handle('profiles:active', () => { const p = activeProfile(); return p ? publicProfile(p) : null; });
@@ -514,6 +521,8 @@ function registerIpc() {
   handle('app:getStartup', () => app.getLoginItemSettings().openAtLogin);
   handle('app:setStartup', on => { requireAdmin(); app.setLoginItemSettings({ openAtLogin: Boolean(on) }); return app.getLoginItemSettings().openAtLogin; });
   handle('app:openLogs', () => shell.openPath(log.dir()));
+  handle('app:report', (kind, text, where) => log.report(kind, text, where));
+  handle('app:reports', () => log.reports(10));
 
   // Keep the display awake while a local video plays (streaming sites do this themselves).
   handle('power:keepAwake', on => {
@@ -550,6 +559,7 @@ app.whenReady().then(async () => {
       .catch(err => { widevine = 'unavailable'; log.warn(`Widevine unavailable: ${err.message}`); });
   } else widevine = 'missing';
   store.load();
+  perf.start();
   store.update('homeBoot', n => (Number(n) || 0) + 1); // rotates the home page's genres
   // With several profiles, every start begins at "Who's watching?" with no one
   // signed in, so a profile's PIN can't be skipped by backing out of the picker.

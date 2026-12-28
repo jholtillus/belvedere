@@ -185,6 +185,14 @@
 }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .input::placeholder { color: var(--text-3); }
+textarea.input { height: auto; min-height: 8rem; padding: var(--s-3) var(--s-4); resize: vertical; font-family: var(--font); line-height: 1.5; }
+.report-box { display: flex; flex-direction: column; gap: var(--s-4); }
+.report-list { display: flex; flex-direction: column; gap: var(--s-3); margin-top: var(--s-5); }
+.report-list h4 { font-family: var(--font-caps); letter-spacing: 0.12em; color: var(--text-3); font-weight: 400; }
+.report-item { border-left: 2px solid var(--accent-line); padding: var(--s-1) var(--s-4); }
+.report-item p { white-space: pre-wrap; color: var(--text-2); margin-top: var(--s-1); }
+.report-meta { display: flex; gap: var(--s-3); font-size: var(--fs-sm); color: var(--text-3); }
+.report-kind { color: var(--accent); }
 
 .toggle { position: relative; width: 3.25rem; height: 1.875rem; border-radius: var(--r-pill); background: var(--surface-4); flex: none; }
 .toggle::after { content: ""; position: absolute; top: 0.25rem; left: 0.25rem; width: 1.375rem; height: 1.375rem; border-radius: 50%; background: var(--text-2); transition: transform var(--t-med) var(--ease), background var(--t-med); }
@@ -248,9 +256,18 @@
 .toast { padding: var(--s-3) var(--s-5); border-radius: var(--r-pill); background: var(--surface-4); border: 1px solid var(--hairline-strong); color: var(--text-1); font-size: var(--fs-sm); box-shadow: 0 10px 30px rgba(0,0,0,0.4); animation: fade-in var(--t-med) var(--ease); }
 .toast.error { color: var(--danger); }
 
-.spinner { width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 2px solid var(--surface-4); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+.spinner { display: inline-block; width: 2.6rem; height: 1.7rem; flex: none; background: url("../assets/loader.svg") center / contain no-repeat; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.loading { display: flex; justify-content: center; padding: var(--s-8) 0; }
+/* Loading: an Art Deco cinema canopy whose rays light in turn, like marquee bulbs. */
+.loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-4); padding: var(--s-8) 0; animation: fade-in 0.4s var(--ease) both; }
+.loading .spinner { width: 8.5rem; height: 5.5rem; }
+.loading::after { content: "Loading"; font-family: var(--font-caps); font-size: 0.85rem; letter-spacing: 0.45em; text-indent: 0.45em; text-transform: uppercase; color: var(--accent); opacity: 0.85; animation: deco-breathe 2.16s ease-in-out infinite; }
+.loading.route-loading { min-height: 60vh; }
+@keyframes deco-breathe { 0%, 100% { opacity: 0.45; } 50% { opacity: 0.95; } }
+/* A title page opens like stage curtains parting from the centre. */
+main.view[data-view="details"] > :not(.loading), main.view[data-view="game"] > :not(.loading) { animation: curtain-open 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes curtain-open { from { clip-path: inset(0 50% 0 50%); opacity: 0.3; } 60% { opacity: 1; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { main.view[data-view] > * { animation: none !important; } }
 
 .progress-bar { height: 0.5rem; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
 .progress-bar span { display: block; height: 100%; background: var(--accent); transition: width var(--t-med) var(--ease); }

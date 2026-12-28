@@ -81,6 +81,8 @@ contextBridge.exposeInMainWorld('belvedere', {
   app: {
     toggleFullscreen: () => call('app:toggleFullscreen'), quit: () => call('app:quit'), info: () => call('app:info'),
     minimize: () => call('app:minimize'), openExternal: url => call('app:openExternal', url), sleepPc: () => call('app:sleepPc'),
-    getStartup: () => call('app:getStartup'), setStartup: on => call('app:setStartup', on), openLogs: () => call('app:openLogs')
+    getStartup: () => call('app:getStartup'), setStartup: on => call('app:setStartup', on), openLogs: () => call('app:openLogs'),
+    report: (kind, text, where) => call('app:report', kind, text, where), reports: () => call('app:reports'),
+    perf: report => ipcRenderer.send('perf:screen', report)
   }
 });

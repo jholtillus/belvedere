@@ -214,6 +214,7 @@ kbd { display: inline-flex; align-items: center; height: 2rem; padding: 0 var(--
 .review-hint { color: var(--text-3); }
 .review-frame { position: relative; flex: 1; min-height: 0; background: var(--surface-2); }
 .review-wait { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-4); color: var(--text-2); text-align: center; padding: var(--s-6); }
+.review-wait .spinner { width: 5rem; height: 3.25rem; }
 .review-wait code { color: var(--text-3); font-size: var(--fs-sm); word-break: break-all; }
 .region-here { color: var(--text-1); font-weight: 560; padding: 0 var(--s-3); }
 .ends-at { color: var(--accent); }

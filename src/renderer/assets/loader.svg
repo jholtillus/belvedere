@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 52">
+<style>
+.s{fill:none;stroke:#d4b07a;stroke-width:1.4;stroke-linecap:round}
+.r{stroke:#d4b07a;stroke-width:2;stroke-linecap:round;opacity:.18;animation:chase 1.08s ease-in-out infinite}
+.arc{fill:none;stroke:#d4b07a;stroke-width:1.2;stroke-dasharray:110;stroke-dashoffset:110;animation:draw 2.16s ease-in-out infinite}
+@keyframes chase{0%,100%{opacity:.18}30%{opacity:1}60%{opacity:.18}}
+@keyframes draw{0%{stroke-dashoffset:110}45%,60%{stroke-dashoffset:0}100%{stroke-dashoffset:-110}}
+</style>
+<path class="s" d="M30 44a10 10 0 0 1 20 0"/>
+<line class="r" style="animation-delay:0.00s" x1="28.18" y1="41.92" x2="9.47" y2="38.62"/><line class="r" style="animation-delay:0.12s" x1="29.61" y1="38.00" x2="13.15" y2="28.50"/><line class="r" style="animation-delay:0.24s" x1="32.29" y1="34.81" x2="20.07" y2="20.25"/><line class="r" style="animation-delay:0.36s" x1="35.90" y1="32.72" x2="29.40" y2="14.87"/><line class="r" style="animation-delay:0.48s" x1="40.00" y1="32.00" x2="40.00" y2="13.00"/><line class="r" style="animation-delay:0.60s" x1="44.10" y1="32.72" x2="50.60" y2="14.87"/><line class="r" style="animation-delay:0.72s" x1="47.71" y1="34.81" x2="59.93" y2="20.25"/><line class="r" style="animation-delay:0.84s" x1="50.39" y1="38.00" x2="66.85" y2="28.50"/><line class="r" style="animation-delay:0.96s" x1="51.82" y1="41.92" x2="70.53" y2="38.62"/>
+<path class="arc" d="M5 44a35 35 0 0 1 70 0"/>
+<path class="s" d="M2 44h76M8 48h64M16 51.5h48"/>
+</svg>

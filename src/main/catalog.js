@@ -112,9 +112,8 @@ async function discover(filters = {}) {
     'vote_average.gte': filters.minScore || undefined,
     // Rating sorts only count titles with enough votes to mean something; the
     // other orders skip titles almost nobody has seen.
-    // Fresh (Home's new titles): no minimum, as a title out this week has hardly
-    // any votes yet; being on one of your services is the filter.
-    'vote_count.gte': filters.minScore || /^vote_average/.test(filters.sort || '') ? 100 : filters.fresh ? undefined : 20,
+    // Fresh (Home's new titles): the minimum given (minVotes), else none.
+    'vote_count.gte': filters.minScore || /^vote_average/.test(filters.sort || '') ? 100 : filters.minVotes > 0 ? Math.floor(filters.minVotes) : filters.fresh ? undefined : 20,
     'with_runtime.lte': filters.maxRuntime || undefined
   };
   if (filters.certificationLte) {

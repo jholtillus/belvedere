@@ -88,6 +88,10 @@ function profileLimit(type) {
 
 const shown = items => items.filter(i => isAllowed(i) && !isHidden(i));
 
+// Where the New row starts, chosen at random once per start of Belvedere.
+const NEW_START = Math.random();
+const rotated = (list, at) => { const n = Math.floor(at * Math.min(list.length, ROW_SIZE)); return [...list.slice(n), ...list.slice(0, n)]; };
+
 export async function render(el) {
   const services = activeServices();
   const ids = services.map(s => s.id);
@@ -108,8 +112,8 @@ export async function render(el) {
       genreRows.push({ type: 'movie', genre: movies[i] }, { type: 'tv', genre: shows[i] });
     }
   }
-  // Newest first (already out), with no minimum of votes: what has just arrived.
-  const newFilters = { movie: filtersFor('movie', { yearFrom: year - 1, sort: 'primary_release_date.desc', fresh: true }), tv: filtersFor('tv', { yearFrom: year - 1, sort: 'primary_release_date.desc', fresh: true }) };
+  // Newest first (already out), with at least 10 votes on TMDB.
+  const newFilters = { movie: filtersFor('movie', { yearFrom: year - 1, sort: 'primary_release_date.desc', fresh: true, minVotes: 10 }), tv: filtersFor('tv', { yearFrom: year - 1, sort: 'primary_release_date.desc', fresh: true, minVotes: 10 }) };
 
   const [newMovies, newShows, genreItems, mine] = await Promise.all([
     canBrowse ? fetchRow(newFilters.movie) : [],
@@ -121,7 +125,8 @@ export async function render(el) {
   // New to your services: this year's and last year's releases, movies and shows in turn.
   const fresh = [];
   for (let i = 0; i < Math.max(newMovies.length, newShows.length); i++) fresh.push(newMovies[i], newShows[i]);
-  const newItems = shown(fresh.filter(Boolean));
+  // A different title first at each start of Belvedere (the same while it runs).
+  const newItems = rotated(shown(fresh.filter(Boolean)), NEW_START);
 
   // Recently watched, from this profile's own history: each title once, newest first.
   const seen = new Set();
@@ -163,7 +168,7 @@ export async function render(el) {
     heroSlides.length ? hero(heroSlides) : null,
     !state.catalog.hasKey && window.belvedere ? keyNotice() : null,
     row('Continue watching', continueWatching, { onSelect: i => router.go('player', { item: i }) }),
-    row('New to your services', newItems.slice(0, ROW_SIZE), { onSelect: open, more: discover('movie', { yearFrom: year - 1, sort: 'primary_release_date.desc' }) }),
+    row('New to your services', newItems.slice(0, ROW_SIZE), { onSelect: open, more: discover('movie', { yearFrom: year - 1, sort: 'primary_release_date.desc', minVotes: 10 }) }),
     row('Recently watched', shown(recentlyWatched).slice(0, 20), { onSelect: open }),
     row('My List', shown(state.watchlist), { sub: `${state.watchlist.length} saved`, onSelect: open }),
     ...genreRows.map((g, i) => row(label(g), shown(genreItems[i]).slice(0, ROW_SIZE), {

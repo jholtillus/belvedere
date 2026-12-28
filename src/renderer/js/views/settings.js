@@ -448,6 +448,31 @@ async function updatesSection(body) {
   return api.updates.onStatus(paint);
 }
 
+// ---------- Reports: bugs, features, polish (kept in reports.log beside the log) ----------
+function reportPanel() {
+  let kind = 'bug';
+  const kinds = choice([['bug', 'Bug'], ['feature', 'Feature request'], ['polish', 'Polish']], kind, v => { kind = v; text.placeholder = HINT[v]; });
+  const HINT = { bug: 'What happened, where, and what you expected instead…', feature: 'What you would like Belvedere to do…', polish: 'What could look or feel better…' };
+  const text = h('textarea.input.report-text', { 'data-nav': '', rows: 5, maxlength: 4000, placeholder: HINT.bug, 'aria-label': 'Report' });
+  const recent = h('div.report-list');
+  const paintRecent = async () => {
+    const list = await api.app.reports().catch(() => []);
+    recent.replaceChildren(...(list.length ? [h('h4', 'Recent reports')] : []), ...list.map(r => h('div.report-item',
+      h('div.report-meta', h('span.report-kind', r.kind), h('span', new Date(r.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))),
+      h('p', r.text))));
+  };
+  const save = async () => {
+    if (!text.value.trim()) { toast('Write the report first.', { error: true }); return; }
+    try { await api.app.report(kind, text.value); text.value = ''; toast('Report saved to reports.log'); paintRecent(); }
+    catch { toast('The report couldn’t be saved.', { error: true }); }
+  };
+  paintRecent();
+  return panel('Bug report or feature request', 'Saved to reports.log in the logs folder (Open logs), apart from the technical log. Upload both when asking for changes.',
+    h('div.report-box', kinds, text,
+      h('div.btn-row', { 'data-nav-group': '' }, btn('Save report', { cls: 'primary', icon: icon('check'), onClick: save }), btn('Open logs', { cls: 'ghost', icon: icon('folder'), onClick: () => api.app.openLogs() }))),
+    recent);
+}
+
 // ---------- About ----------
 async function aboutSection(body) {
   const info = await api.app.info();
@@ -462,6 +487,7 @@ async function aboutSection(body) {
       listRow('Signed-in services', signedIn.length ? signedIn.join(', ') : 'None'),
       listRow('Media', `${state.library.items.length} files in ${state.library.folders.length} folders`),
       listRow('Data folder', info.dataDir || '', btn('Open logs', { cls: 'sm', icon: icon('folder'), onClick: () => api.app.openLogs() })))),
+    reportPanel(),
     panel('Setup', null, h('div.list', listRow('Run the setup guide again', 'Walks through profiles, PIN, catalog, services, ads, YouTube, folders, games, screens and the remote.', btn('Start', { cls: 'sm', onClick: () => router.go('setup', {}, { root: true }) })))),
     panel('Credits', null, h('p', 'This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is provided by JustWatch.')));
 }

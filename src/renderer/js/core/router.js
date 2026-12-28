@@ -17,18 +17,35 @@ let seq = 0;
 
 // Each screen renders into a fresh element. If the user moves on before a slow screen
 // finishes loading, that screen draws into a detached element and its cleanup runs at once.
+function loadingEl() {
+  const d = document.createElement('div');
+  d.className = 'loading route-loading';
+  d.setAttribute('role', 'status');
+  d.setAttribute('aria-label', 'Loading');
+  const s = document.createElement('div');
+  s.className = 'spinner';
+  d.append(s);
+  return d;
+}
+
 async function show(route) {
   const mine = ++seq;
   if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
   const el = document.createElement('main');
   el.className = 'view';
+  el.dataset.view = route.name;
   container.replaceWith(el);
   container = el;
   const view = views.get(route.name);
   for (const fn of listeners) fn(route, view);
+  // A screen still empty after a moment shows the loading canopy until it draws.
+  const wait = setTimeout(() => { if (!el.firstChild) el.append(loadingEl()); }, 150);
   let result;
   try { result = await view.render(el, route.params || {}); }
   catch (err) { console.error(err); if (mine === seq) el.replaceChildren(errorState(err)); }
+  clearTimeout(wait);
+  for (const l of el.querySelectorAll(':scope > .route-loading')) l.remove();
+  if (mine === seq) window.dispatchEvent(new CustomEvent('route-shown', { detail: route.name }));
   if (mine !== seq) { if (typeof result === 'function') result(); return; }
   if (typeof result === 'function') cleanup = result;
   const place = route.place; route.place = null;

@@ -14,6 +14,7 @@ const P = {
   unlock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 7.8-1.2"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  steam: '<circle cx="12" cy="12" r="9"/><circle cx="15.5" cy="9" r="2.75"/><circle cx="15.5" cy="9" r="0.6" fill="currentColor"/><circle cx="9" cy="15" r="2"/><path d="m10.6 13.8 2.9-2.6M3.4 13.4 7.2 15"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',

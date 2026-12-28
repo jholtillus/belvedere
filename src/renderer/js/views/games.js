@@ -115,7 +115,7 @@ export async function render(el) {
     try { await api.games.stopAll(); toast('Closing any running emulators…'); } catch (e) { toast(e.message || 'The emulators couldn’t be stopped.', { error: true }); }
   } });
   // Starts Steam, then closes Belvedere.
-  const steam = btn('Launch Steam', { cls: 'ghost', icon: icon('play'), onClick: async () => {
+  const steam = btn('Launch Steam', { cls: 'ghost', icon: icon('steam'), onClick: async () => {
     if (!await confirm({ title: 'Launch Steam?', message: 'Steam opens and Belvedere closes.', okLabel: 'Launch Steam' })) return;
     try { await api.games.launchSteam(); toast('Opening Steam…'); }
     catch (e) { toast(/STEAM_NOT_FOUND/.test(e.message || '') ? 'Steam wasn’t found at C:\\Program Files (x86)\\Steam\\steam.exe.' : 'Steam couldn’t be opened.', { error: true }); }

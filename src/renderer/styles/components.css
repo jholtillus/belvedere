@@ -9,7 +9,8 @@
 /* Second, finer rule beneath the first: a double gilt line. */
 .topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 1px; background: linear-gradient(90deg, transparent, var(--hairline-strong) 15%, var(--hairline-strong) 85%, transparent); pointer-events: none; }
 .brand { display: flex; align-items: center; gap: var(--s-3); font-family: "Fonseca Logo", var(--font-caps); font-size: calc(var(--fs-lg) * 1.15); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-1); line-height: 1; }
-.brand-mark { width: 2.9rem; height: 2.25rem; color: var(--accent); }
+/* Raised so the mark's long base line sits on the name's baseline. */
+.brand-mark { width: 2.9rem; height: 2.25rem; color: var(--accent); position: relative; top: -0.3rem; }
 .nav { display: flex; gap: var(--s-2); }
 .nav-item {
   display: inline-flex; align-items: center; gap: var(--s-2);

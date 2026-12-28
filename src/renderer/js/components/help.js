@@ -66,7 +66,7 @@ const PAGES = {
       ['While playing', 'Hold View + Menu for the game menu: Resume, Save, Load, choose the save slot, or Quit. Holding View + Menu + both bumpers for a second quits straight away.'],
       ['Controllers', 'The bar at the top shows each connected controller and its battery. A warning appears every 10 minutes when one is nearly empty.'],
       ['Locked games', 'A locked game shows a lock; its page opens only with the settings PIN, on every profile.'],
-      ['Buttons', 'Stop emulators closes any emulator that is still running, if one gets stuck or out of sight. Refresh looks again for new games.'], MOVE]
+      ['Buttons', 'Launch Steam opens Steam and closes Belvedere. Stop emulators closes any emulator that is still running, if one gets stuck or out of sight. Refresh looks again for new games.'], MOVE]
   },
   game: {
     title: 'Game', intro: 'A game’s details, from IGDB: box art, description, screenshots, genres and release year.',

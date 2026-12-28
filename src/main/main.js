@@ -410,6 +410,7 @@ function registerIpc() {
   handle('games:launch', (system, game) => games.launch(system, game));
   handle('games:quit', () => games.quit());
   handle('games:stopAll', () => games.stopAll());
+  handle('games:launchSteam', () => games.launchSteam());
   // Player 1 to 4 slots in use, while the Games tab is open.
   const pads = require('./pads');
   require('./notice').init(() => win);

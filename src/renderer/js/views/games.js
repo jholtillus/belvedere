@@ -7,7 +7,7 @@
 import { h, btn, add } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { api } from '../core/bridge.js';
-import { toast } from '../core/ui.js';
+import { toast, confirm } from '../core/ui.js';
 import * as router from '../core/router.js';
 import * as padmode from '../core/padmode.js';
 import * as focus from '../core/focus.js';
@@ -114,8 +114,14 @@ export async function render(el) {
   const stopAll = btn('Stop emulators', { cls: 'ghost', icon: icon('x'), onClick: async () => {
     try { await api.games.stopAll(); toast('Closing any running emulators…'); } catch (e) { toast(e.message || 'The emulators couldn’t be stopped.', { error: true }); }
   } });
+  // Starts Steam, then closes Belvedere.
+  const steam = btn('Launch Steam', { cls: 'ghost', icon: icon('play'), onClick: async () => {
+    if (!await confirm({ title: 'Launch Steam?', message: 'Steam opens and Belvedere closes.', okLabel: 'Launch Steam' })) return;
+    try { await api.games.launchSteam(); toast('Opening Steam…'); }
+    catch (e) { toast(/STEAM_NOT_FOUND/.test(e.message || '') ? 'Steam wasn’t found at C:\\Program Files (x86)\\Steam\\steam.exe.' : 'Steam couldn’t be opened.', { error: true }); }
+  } });
   const pads = padBar();
-  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), h('div.btn-row', { 'data-nav-group': '' }, stopAll, refresh)), pads.el, banner, body, gate);
+  add(el, h('header.page-head', h('h1', 'Games'), h('span.sub', 'Your systems and games'), h('span.spacer'), h('div.btn-row', { 'data-nav-group': '' }, steam, stopAll, refresh)), pads.el, banner, body, gate);
   paintGate();
 
   const paintBanner = () => {

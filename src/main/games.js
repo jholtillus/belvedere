@@ -482,4 +482,17 @@ function setMode(systemId, mode) {
 function init(getter, send) { getWin = getter; notify = send; }
 const status = () => ({ root: settings().root, running: running ? { system: running.system, title: running.title } : null });
 
-module.exports = { SYSTEMS, init, list, scan, launch, stopAll, setLock, allowOnce, isLocked, quit, setRoot, setMode, status, fileFor, titleOf, details, media, searchFor, setMatch, rematch, matchAll };
+// Steam: started on its own (it keeps running after Belvedere closes), then
+// Belvedere quits.
+const STEAM = 'C:\\Program Files (x86)\\Steam\\steam.exe';
+function launchSteam() {
+  if (!fs.existsSync(STEAM)) throw new Error('STEAM_NOT_FOUND');
+  const child = spawn(STEAM, [], { cwd: path.dirname(STEAM), detached: true, stdio: 'ignore', windowsHide: false });
+  child.on('error', e => log.warn(`steam: ${e.message}`));
+  child.unref();
+  log.info('steam: launched; Belvedere closing');
+  setTimeout(() => require('electron').app.quit(), 1500);
+  return true;
+}
+
+module.exports = { SYSTEMS, init, list, scan, launch, stopAll, launchSteam, setLock, allowOnce, isLocked, quit, setRoot, setMode, status, fileFor, titleOf, details, media, searchFor, setMatch, rematch, matchAll };

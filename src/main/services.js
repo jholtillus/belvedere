@@ -382,7 +382,7 @@ async function launch(id, { query, url, item, skipRegionCheck } = {}, parent) {
   playback.on('blur', () => flush(id));
   const pwc = playback.webContents;
   // Opening a title: a loading screen covers the trip through the service's pages.
-  const loading = item && !url ? loader.cover(playback, { title: item.title, service: svc.name, color: svc.color }) : null;
+  const loading = item && !url ? loader.cover(playback, { title: item.title, service: svc.name, color: svc.color, backdrop: item.backdrop }) : null;
   // On the title's page: a movie is started there (with the loading screen still up);
   // a show stays on its page to choose an episode. If Play can't be pressed, or
   // doesn't start the movie, the loading screen fades onto the title's page.

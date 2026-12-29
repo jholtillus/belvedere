@@ -18,28 +18,27 @@ const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 function page({ title, service, color }) {
   return `<!doctype html><html><head><meta charset="utf-8"><style>
   html, body { margin: 0; height: 100%; overflow: hidden; cursor: none; }
-  body { background: radial-gradient(ellipse at 50% 40%, #1a2230 0%, #0b0f15 62%); color: #f2eadb; font-family: "Segoe UI", system-ui, sans-serif;
+  /* The service's own colour as the backdrop, deepening to black at the edges. */
+  body { background:
+      radial-gradient(ellipse 70% 60% at 50% 42%, color-mix(in srgb, ${color} 42%, #0b0f15) 0%, color-mix(in srgb, ${color} 20%, #07090d) 48%, #040507 100%);
+    color: #f2eadb; font-family: "Segoe UI", system-ui, sans-serif;
     display: grid; place-items: center; opacity: 0; transition: opacity .35s ease; }
   body.in { opacity: 1; }
   body.out { opacity: 0; transition: opacity .5s ease; }
   .box { display: grid; justify-items: center; gap: 3.2vh; }
-  .ring { position: relative; width: 11vh; height: 11vh; }
-  .ring i { position: absolute; inset: 0; border-radius: 50%; border: .5vh solid transparent; border-top-color: #e3b54a; animation: spin 1.4s cubic-bezier(.55,.15,.45,.85) infinite; }
-  .ring i:nth-child(2) { inset: 1.6vh; border-top-color: ${color}; animation-duration: 1.9s; animation-direction: reverse; opacity: .9; }
-  .ring i:nth-child(3) { inset: 3.2vh; border-top-color: rgba(242,234,219,.55); animation-duration: 2.6s; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .label { font-size: 1.3vw; letter-spacing: .42em; text-transform: uppercase; color: #a99f8c; padding-left: .42em; }
+  /* Belvedere's Art Deco canopy, in gold: its rays light in turn like marquee bulbs. */
+  .emblem { width: 22vh; height: auto; filter: drop-shadow(0 0 1.4vh rgba(212,176,122,.35)); }
+  .label { font-size: 1.3vw; letter-spacing: .42em; text-transform: uppercase; color: #d4b07a; padding-left: .42em; }
   .title { font-family: Georgia, "Times New Roman", serif; font-size: 3.4vw; font-weight: 400; max-width: 70vw; text-align: center; line-height: 1.15; }
-  .service { display: inline-flex; align-items: center; gap: .8vw; font-size: 1.4vw; color: #cfc6b4; }
-  .service b { width: .8vw; height: .8vw; border-radius: 50%; background: ${color}; display: inline-block; }
+  .service { font-size: 1.4vw; letter-spacing: .12em; color: rgba(242,234,219,.78); }
   .dots span { display: inline-block; animation: blink 1.4s infinite both; }
   .dots span:nth-child(2) { animation-delay: .2s; } .dots span:nth-child(3) { animation-delay: .4s; }
   @keyframes blink { 0%, 80%, 100% { opacity: .15; } 40% { opacity: 1; } }
 </style></head><body><div class="box">
-  <div class="ring"><i></i><i></i><i></i></div>
+  <svg class="emblem" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 52"><style>.s{fill:none;stroke:#d4b07a;stroke-width:1.4;stroke-linecap:round}.r{stroke:#d4b07a;stroke-width:2;stroke-linecap:round;opacity:.18;animation:chase 1.08s ease-in-out infinite}.arc{fill:none;stroke:#d4b07a;stroke-width:1.2;stroke-dasharray:110;stroke-dashoffset:110;animation:draw 2.16s ease-in-out infinite}@keyframes chase{0%,100%{opacity:.18}30%{opacity:1}60%{opacity:.18}}@keyframes draw{0%{stroke-dashoffset:110}45%,60%{stroke-dashoffset:0}100%{stroke-dashoffset:-110}}</style><path class="s" d="M30 44a10 10 0 0 1 20 0"/><line class="r" style="animation-delay:0.00s" x1="28.18" y1="41.92" x2="9.47" y2="38.62"/><line class="r" style="animation-delay:0.12s" x1="29.61" y1="38.00" x2="13.15" y2="28.50"/><line class="r" style="animation-delay:0.24s" x1="32.29" y1="34.81" x2="20.07" y2="20.25"/><line class="r" style="animation-delay:0.36s" x1="35.90" y1="32.72" x2="29.40" y2="14.87"/><line class="r" style="animation-delay:0.48s" x1="40.00" y1="32.00" x2="40.00" y2="13.00"/><line class="r" style="animation-delay:0.60s" x1="44.10" y1="32.72" x2="50.60" y2="14.87"/><line class="r" style="animation-delay:0.72s" x1="47.71" y1="34.81" x2="59.93" y2="20.25"/><line class="r" style="animation-delay:0.84s" x1="50.39" y1="38.00" x2="66.85" y2="28.50"/><line class="r" style="animation-delay:0.96s" x1="51.82" y1="41.92" x2="70.53" y2="38.62"/><path class="arc" d="M5 44a35 35 0 0 1 70 0"/><path class="s" d="M2 44h76M8 48h64M16 51.5h48"/></svg>
   <div class="label">Opening<span class="dots"><span>.</span><span>.</span><span>.</span></span></div>
   <div class="title">${esc(title)}</div>
-  <div class="service"><b></b>${esc(service)}</div>
+  <div class="service">${esc(service)}</div>
 </div>
 <script>
   requestAnimationFrame(() => document.body.classList.add('in'));
